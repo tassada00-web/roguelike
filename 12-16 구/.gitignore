@@ -1,0 +1,22 @@
+node_modules/
+*.zip
+.DS_Store
+Thumbs.db
+.env
+.env.*
+/tools/*.jpg
+/tools/*-check.webp
+/tools/이전 시안/
+/tools/*프롬프트.md
+/월식의 탑.html
+/*조사.md
+
+# Earlier visual designs kept locally
+/assets/battle.webp
+/assets/dawn.webp
+/assets/dusk.webp
+/assets/ice.webp
+/assets/mystic.webp
+/assets/portraits.webp
+/assets/star.webp
+/assets/vanguard.webp
