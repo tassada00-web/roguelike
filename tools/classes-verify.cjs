@@ -13,7 +13,7 @@ const {chromium}=require('playwright'),{pathToFileURL}=require('url'),path=requi
         if(!el||el.disabled)throw Error(key);
         el.click();
       }
-      const base=()=>{s=T.start();s.owned=s.team.map(()=>T.skills.map((_,id)=>id));editing=null;draw()};
+      const base=()=>{s=T.start();s.owned=s.team.map((_,h)=>T.availableSkills(s,h));editing=null;draw()};
       // Expect the exact same sheet and source rectangle in the preview and the live arena.
       const previews=new Map(),paint=CanvasRenderingContext2D.prototype.drawImage;
       CanvasRenderingContext2D.prototype.drawImage=function(img,...args){
@@ -32,7 +32,7 @@ const {chromium}=require('playwright'),{pathToFileURL}=require('url'),path=requi
           hit('hero:'+h);hit('preview:'+key);
           if(document.querySelector('[data-do="confirmJob"]'))fail.push(key+' early');
           hit('close');
-          for(const id of job.ids)if(!s.slots[h].includes(id))hit('select:'+id);
+          for(const id of job.ids)if(!s.slots[h].includes(id)){if(!document.querySelector('[data-do="select:'+id+'"]'))hit('next');hit('select:'+id)}
           hit('job:'+key);
           if(!document.querySelector('#job-warning')||s.jobs[h])fail.push(key+' warning');
           const preview=document.querySelector('.job-art .face');
@@ -55,6 +55,7 @@ const {chromium}=require('playwright'),{pathToFileURL}=require('url'),path=requi
         }
         if(group>=0)hit('roster');
         hit('depart');hit('route:1');
+        while(['bless','curse'].includes(s.scene))hit('claim:'+s.choices[0]);
         document.querySelector('.node.battle.ready').click();
         for(let step=0;step<5;step++){updateBattle(T.tick(s));arenaView.draw(1)}
         for(const a of arenaView.actors.filter(a=>a.hero)){

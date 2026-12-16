@@ -22,7 +22,7 @@ const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
   assert(b.members.every((u,i)=>u.x>positions[i].x&&u.y!==positions[i].y));
   assert(b.members[0].due<=b.t&&b.members[0].attacks===0);
   let flight,landed=false;
-  while(s.scene==='battle'&&b.t<120){
+  while(s.scene==='battle'&&b.t<180){
     const events=T.tick(s);
     for(const e of events){
       if(e.kind==='dmg'&&!e.ranged){
@@ -54,7 +54,7 @@ for(const frozen of [true,false]){
   assert.deepEqual(events.filter(e=>e.icon==='wave').map(e=>e.dst),frozen?['h0']:[]);
   assert.equal(dist(zone,b.members[0])<=zone.radius,frozen);
 }
-for(const route of [0,1])for(const floor of [1,4])for(const boss of [true,false]){
+for(const route of T.routes.keys())for(const floor of [1,4])for(const boss of [true,false]){
   for(const lineup of [[0,1,2],[0],[1],[2],[1,2]]){
     const s=fight(route,floor,boss,lineup),b=s.fight;
     while(s.scene==='battle'){
@@ -67,4 +67,4 @@ for(const route of [0,1])for(const floor of [1,4])for(const boss of [true,false]
     assert(['win','lost'].includes(s.scene));
   }
 }
-console.log('Range, pursuit, flight time, wave hit and dodge, bounds and 40 squad encounters verified.');
+console.log('Range, pursuit, flight time, wave hit and dodge, bounds and 80 squad encounters verified.');

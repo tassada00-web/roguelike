@@ -21,8 +21,11 @@ const assert=require('node:assert/strict');
      await p.waitForTimeout(170);
      await frame(660);
    }
-   await click('hero:0');await click('select:9');await click('job:blade');await click('confirmJob');
-   await click('hero:1');await click('select:6');await click('select:12');await p.waitForTimeout(520);
+   await click('difficulty:child');
+   // Demo with the necessary class-specific drops already in each bag.
+   await p.evaluate(()=>{s.owned[0].push(17);s.owned[1].push(6,24,13,8);s.owned[2].push(29)});
+   await click('hero:0');await click('select:17');await click('job:blade');await click('confirmJob');
+   await click('hero:1');await click('select:6');await click('select:24');await p.waitForTimeout(520);
    await frame(920);
    await focus('select:13');await click('select:13');
    await p.waitForTimeout(550);await frame(850);
@@ -34,7 +37,7 @@ const assert=require('node:assert/strict');
    await frame(1590,'01 세레나 서리 여왕 전직');
    await click('unequip:1:5');await p.waitForTimeout(650);await frame(1320);
    assert.deepEqual(await p.evaluate(()=>s.jobs),['blade','frost',null]);
-   await click('hero:2');await click('select:8');await click('job:flurry');await p.waitForTimeout(280);await frame(900);
+   await click('hero:2');await click('select:29');await click('job:flurry');await p.waitForTimeout(280);await frame(900);
    await click('confirmJob');await p.waitForTimeout(750);await frame(1080,'01 린 폭풍 궁수 전직');
    await click('roster');await p.waitForTimeout(490);await frame(1850,'01 전직 후 원정대');
    assert.deepEqual(await p.evaluate(()=>s.jobs),['blade','frost','flurry']);
