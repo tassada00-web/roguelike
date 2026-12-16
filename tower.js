@@ -1,0 +1,590 @@
+/* Game rules. Combat runs in 100 ms steps, independent of rendering and replay speed. */
+'use strict';
+const Tower = (() => {
+  const heroes = [
+    {name:'카일', role:'수호 전사', icon:'Shield', hp:220, atk:9, interval:16},
+    {name:'세레나', role:'비전 마법사', icon:'Sparkles', hp:136, atk:15, interval:19},
+    {name:'린', role:'바람 궁수', icon:'BowArrow', hp:152, atk:10, interval:12}
+  ];
+
+  const thresholds=[5,11,17],cap=thresholds.at(-1);
+  // A skill grants its points to one branch of the wearer's own job tree.
+  const branch=(name,job,icon,tone,ids,first,second,signature)=>({name,job,icon,tone,ids,steps:[first,second,signature]});
+  const paths=[
+    {
+      blade:branch('검술','검성','Swords','ember',[0,3,9,10],
+        '기본 공격 피해 +12%','기본 공격 간격 15% 단축','세 번째 기본 공격마다 3연격'),
+      wall:branch('수호','철벽 기사','Shield','jade',[1,4,7,11],
+        '전투 시작 시 자신에게 보호막 15','자신이 받는 피해 20% 감소','동료가 받을 피해의 절반을 대신 받음'),
+      rune:branch('룬검','마검사','WandSparkles','ice',[2,5,6,8],
+        '공격 스킬 피해 +15%','스킬 재사용 시간 15% 단축','공격 스킬 사용 시 모든 적에게 룬 피해 18'),
+      fury:branch('투지','광전사','Flame','golden',[12,13,14],
+        '기본 공격 피해 +15%','자신이 준 피해의 15%만큼 체력 회복','주는 피해 +50%, 받는 피해 +25%')
+    },{
+      element:branch('원소','대마법사','Sparkles','violet',[0,2,5,8],
+        '공격 스킬 피해 +15%','스킬 재사용 시간 15% 단축','공격 스킬이 60% 위력으로 한 번 더 적중'),
+      frost:branch('빙결','서리 여왕','Snowflake','ice',[6,12,13],
+        '전투 시작 시 자신에게 보호막 10','모든 적의 첫 공격 1초 지연','3초마다 모든 적의 이동과 공격을 1초간 봉쇄'),
+      grace:branch('신성','대사제','HeartPulse','jade',[1,4,7,11],
+        '전투 시작 시 아군 전원에게 보호막 6','회복 및 보호막 스킬 효과 +20%','3초마다 생존한 아군 전원의 체력 18 회복'),
+      bolt:branch('마탄','마탄술사','Zap','golden',[3,9,10,14],
+        '기본 공격 피해 +15%','기본 공격 간격 20% 단축','기본 공격마다 모든 적에게 마탄 피해 10')
+    },{
+      flurry:branch('속사','폭풍 궁수','BowArrow','golden',[3,8,10],
+        '기본 공격 피해 +10%','기본 공격 간격 20% 단축','기본 공격마다 화살 한 발 추가 발사'),
+      aim:branch('조준','신궁','Crosshair','ice',[0,2,5,14],
+        '사거리 +20%','공격 스킬 피해 +15%','기본 사거리 75%보다 먼 적에게 피해 +60%'),
+      forest:branch('자연','숲의 파수꾼','Trees','jade',[1,4,7,11],
+        '전투 시작 시 자신에게 보호막 12','승리 시 자신의 체력 15 회복','기본 공격마다 가장 위급한 아군에 보호막 8'),
+      hunt:branch('추적','그림자 사냥꾼','Eye','violet',[6,9,12,13],
+        '스킬 재사용 시간 10% 단축','기본 공격이 사거리 내 최저 체력 적을 추적','체력 50% 이하인 적에게 주는 피해 2배')
+    }
+  ];
+  // name, category, interval in seconds, shop price, description, points
+  const skills = [
+    ['화염 베기','공격',4,40,'가까운 적에게 피해 32',5],
+    ['강철 방패','방어',5,45,'선두 아군에게 보호막 24',5],
+    ['비전의 창','공격',5,40,'가까운 적에게 피해 43',4],
+    ['빛의 화살','공격',3,40,'사거리 내 체력이 가장 낮은 적에게 피해 24',6],
+    ['새싹의 숨결','회복',5,50,'가장 위급한 아군의 체력 21 회복',4],
+    ['불꽃 폭발','공격',6,55,'모든 적에게 피해 26',7],
+    ['서리 가시','제어',6,55,'피해 32 및 다음 공격 1초 지연',6],
+    ['성역','회복',6,70,'생존한 아군 모두 체력 20 회복',8],
+    ['연쇄 번개','공격',5,65,'적 전체에 24, 가까운 적에게 14 추가 피해',6],
+    ['흡혈의 송곳니','흡혈',4,60,'피해 26 및 자신의 체력 15 회복',6],
+    ['바람 걸음','지속',0,50,'자신의 기본 공격 간격 45% 감소',5],
+    ['수호 결계','방어',7,65,'모든 아군에게 보호막 15',6],
+    ['생명의 루비','회복',5,30,'자신의 체력 12 회복 및 보호막 8',5],
+    ['서리 파동','공격',6,40,'모든 적에게 피해 20',6],
+    ['결정타','공격',4,50,'피해 22, 대상 체력이 절반 이하면 44',6]
+  ];
+
+
+  // In each job the first specialty enhances its signature. The other two
+  // develop alongside it from a new partition of the same 15 skills.
+  const mastery=(name,stat,label,values,icon,tone,unit='%')=>({name,stat,label,values,icon,tone,unit});
+  const basic=name=>mastery(name,'basicPower','기본 공격 피해',[10,20,35],'Sword','ember');
+  const speed=name=>mastery(name,'haste','기본 공격 간격 단축',[6,12,20],'Zap','golden');
+  const spell=name=>mastery(name,'spellPower','공격 스킬 피해',[8,16,28],'Sparkles','violet');
+  const focus=name=>mastery(name,'recast','스킬 재사용 시간 단축',[6,12,20],'Clock3','ice');
+  const guard=name=>mastery(name,'guard','전투 시작 시 자신의 보호막',[8,18,32],'Shield','ice','');
+  const resist=name=>mastery(name,'resist','자신이 받는 피해 감소',[6,12,20],'ShieldHalf','jade');
+  const restore=name=>mastery(name,'restore','회복 및 보호막 스킬 효과',[10,25,45],'HeartPulse','jade');
+  const reachUp=name=>mastery(name,'reachUp','사거리',[8,16,25],'Crosshair','golden');
+  const secondary={
+    blade:[mastery('잔영검','combo','3연격 추가 타격 피해',[15,35,60],'Swords','ember'),speed('쾌검'),guard('심안')],
+    wall:[mastery('불굴','intercept','대신 받는 피해 감소',[20,40,65],'Castle','ice'),guard('철옹성'),restore('수호의 맹세')],
+    rune:[mastery('룬 공명','burst','룬 폭발 추가 피해',[4,9,16],'WandSparkles','ice',''),spell('마력 주입'),focus('각인 순환')],
+    fury:[mastery('피의 갈증','drain','피해 흡혈 비율',[3,6,10],'Flame','ember','%p'),basic('야성'),resist('고통 내성')],
+    element:[mastery('이중 영창','repeat','두 번째 주문 위력',[10,20,35],'Sparkles','violet','%p'),spell('원소 폭주'),focus('마력 순환')],
+    frost:[mastery('절대 영도','freeze','빙결 지속 시간',[.2,.4,.7],'Snowflake','ice','초'),spell('얼음 파편'),guard('얼음 갑옷')],
+    grace:[mastery('축성','prayer','3초마다 기도 회복량',[4,8,15],'Sun','golden',''),restore('은총'),focus('성가')],
+    bolt:[mastery('마탄 증폭','barrage','마탄 한 발당 추가 피해',[3,6,10],'Zap','golden',''),speed('연속 발사'),reachUp('탄도 계산')],
+    flurry:[mastery('돌풍','gust','추가 화살 피해',[15,30,50],'BowArrow','golden'),speed('순풍'),basic('관통 사격')],
+    aim:[mastery('매의 눈','snipe','원거리 추가 피해율',[10,25,45],'Crosshair','ice','%p'),reachUp('천리안'),basic('정밀 사격')],
+    forest:[mastery('나무껍질','bark','기본 공격 시 아군 보호막',[2,5,9],'Trees','jade',''),restore('생명의 샘'),speed('숲의 바람')],
+    hunt:[mastery('죽음의 표식','execute','피해 2배가 되는 적 체력 기준',[5,10,15],'Eye','violet','%p'),basic('기습'),focus('그림자 걸음')]
+  };
+  // Preserve each path's essential techniques but spread other skills across
+  // the new specialties. The tag and combat calculation use the same table.
+  const groups={
+    blade:[[0,3,9,8,14],[2,5,6,10,13]],wall:[[1,7,11,13,14],[0,2,5,6,10]],
+    rune:[[2,5,6,8,13],[0,3,9,12,14]],fury:[[0,9,12,13,14],[2,3,5,8,10]],
+    element:[[0,2,5,8,14],[3,6,9,10,13]],frost:[[2,6,8,12,13],[0,3,5,9,14]],
+    grace:[[1,4,7,11,12],[2,5,6,8,13]],bolt:[[2,3,9,10,14],[0,5,6,8,13]],
+    flurry:[[3,6,8,10,13],[0,2,5,9,14]],aim:[[0,2,3,5,14],[4,6,8,10,13]],
+    forest:[[1,4,7,11,12],[2,5,6,8,13]],hunt:[[6,9,12,13,14],[0,2,3,5,10]]
+  };
+  const sheets=['dawn','ice','star','dusk'];
+  for(const tree of paths)Object.entries(tree).forEach(([key,p],index)=>{
+    p.art=sheets[index];
+    const [a,b]=groups[key];
+    const ids=[a,b,skills.map((_,i)=>i).filter(i=>!a.includes(i)&&!b.includes(i))];
+    p.secondary=Object.fromEntries(secondary[key].map((spec,j)=>[spec.stat,{...spec,ids:ids[j]}]));
+  });
+  const treeFor=(s,h,job=s.jobs[h])=>job?paths[h][job].secondary:paths[h];
+  const traitFor=(s,h,id)=>Object.values(treeFor(s,h)).find(p=>p.ids.includes(id));
+  function heroTraits(s,h,job=s.jobs[h]){
+    const tree=treeFor(s,h,job);
+    return Object.fromEntries(Object.entries(tree).map(([key,p])=>{
+      const ids=s.slots[h].filter(id=>id!==null&&p.ids.includes(id));
+      const total=ids.reduce((sum,id)=>sum+skills[id][5],0);
+      const points=Math.min(total,cap),maxed=points>=cap;
+      // Seventeen points unlock the decision. Only confirmation grants the signature.
+      const level=thresholds.filter(n=>points>=n&&(job||n<cap)).length;
+      return [key,{points,total,maxed,level,ids}];
+    }));
+  }
+  function canPromote(s,h,key){
+    return ['prep','manage','shop'].includes(s.scene)&&!!paths[h]&&!s.jobs[h]&&
+      Object.hasOwn(paths[h],key)&&heroTraits(s,h)[key].maxed;
+  }
+  function promote(s,h,key){
+    if(!canPromote(s,h,key))return false;
+    s.jobs[h]=key;s.team[h].role=paths[h][key].job;return true;
+  }
+  function unequip(s,h,k){
+    if(!s.slots[h]||!Number.isInteger(k)||k<0||k>=slotCount)return false;
+    s.slots[h][k]=null;return true;
+  }
+  function price(s,h,id){return skills[id][3]}
+  function levelsFor(s,h){
+    const job=s.jobs[h],totals=heroTraits(s,h);
+    if(!job)return Object.fromEntries(Object.entries(totals).map(([key,t])=>[key,t.level]));
+    const profile={[job]:3};
+    for(const [stat,row] of Object.entries(totals)){
+      profile[stat]=paths[h][job].secondary[stat].values[row.level-1]||0;
+    }
+    return profile;
+  }
+  function cooldown(id,levels){
+    const factor=levels.rune>=2||levels.element>=2?.85:levels.hunt>=1?.90:1;
+    return Math.round(skills[id][2]*10*factor*(1-(levels.recast||0)/100));
+  }
+  const routes = [
+    {name:'녹음의 회랑',icon:'Trees',desc:'오래된 성소를 집어삼킨 숲. 이끼 낀 돌 틈에서 치유의 샘이 솟는다.', effect:'전투 승리 시 생존자 체력 8 회복'},
+    {name:'잿불의 성채',icon:'Flame',desc:'불길에 잠긴 옛 왕국의 폐허. 용암 아래 잠든 금맥을 골렘들이 지킨다.',effect:'적 공격력 +10% · 승리 보상 +18 G'}
+  ];
+  const effects = {
+    power:['태양의 각인',13,'아군이 주는 모든 피해가 16% 증가합니다.'],
+    ward:['별빛의 가호',11,'전투 시작 시 아군 모두 보호막을 17 얻습니다.'],
+    vitality:['루비 심장',12,'아군 최대 체력이 32 증가하고 생존자는 체력을 32 회복합니다.'],
+    dew:['숲의 숨결',4,'전투에서 승리할 때마다 생존자의 체력을 14 회복합니다.'],
+    speed:['순풍의 깃',10,'아군의 기본 공격 간격이 18% 감소합니다.'],
+    echo:['천둥의 메아리',8,'3초마다 번개가 모든 적에게 12 피해를 줍니다.'],
+    rage:['핏빛 맹세',9,'모든 적의 공격력이 13% 증가합니다.'],
+    stone:['가시 갑주',15,'모든 적의 최대 체력이 15% 증가합니다.'],
+    famine:['시든 잎',4,'아군이 받는 회복 효과가 30% 감소합니다.'],
+    debt:['탐욕의 대가',14,'즉시 금화를 최대 40 G 잃고 이후 승리 보상이 10 G 감소합니다.'],
+    blood:['한파의 낙인',12,'아군의 최대 체력이 18 감소합니다. 현재 체력도 최대치까지만 유지됩니다.'],
+    fog:['얼어붙은 시간',6,'전투마다 첫 스킬이 1.5초 늦게 발동합니다. 지속 스킬은 제외됩니다.']
+  };
+  const names = {battle:'전투',elite:'정예 전투',boss:'수문장',event:'사건',shop:'상점',rest:'야영지',gift:'보물',bless:'축복',curse:'저주'};
+  const shuffle = array => {
+    const a = array.slice();
+    for (let i=a.length-1;i>0;i--) {
+      const j = Math.floor(Math.random()*(i+1));
+      [a[i],a[j]]=[a[j],a[i]];
+    }
+    return a;
+  };
+  const slotCount=10;
+  // Each hero owns their starting loadout and their own copies of reserve skills.
+  const starter=[[0,1,3,9,4,5,11,12],[2,4,5,8,6,12,13,7,3],[3,10,2,8,9,4,11,14]];
+  const start = () => ({
+    scene:'prep',floor:1,route:null,gold:120,jobs:heroes.map(()=>null),
+    owned:starter.map(bag=>bag.slice()),
+    slots:starter.map(bag=>[...bag.slice(0,3),...Array(slotCount-3).fill(null)]),
+    team:heroes.map(h=>({...h,max:h.hp})),bless:[],curse:[],path:[],stats:{wins:0,elite:0,events:0,rooms:0,healed:0,blocked:0}
+  });
+  const has = (s,key) => s.bless.includes(key) || s.curse.includes(key);
+  const stored = (s,h) => s.owned[h].filter(id=>!s.slots[h].includes(id));
+  function equip(s,id,h,k){
+    const row=s.slots[h];
+    if(!row||!s.owned[h].includes(id)||!Number.isInteger(k)||k<0||k>=slotCount)return false;
+    const origin=row.indexOf(id);
+    if(origin===k)return unequip(s,h,k);
+    if(origin>=0)row[origin]=row[k];
+    row[k]=id;
+    return true;
+  }
+  function autoEquip(s,h){
+    const row=s.slots[h];
+    for(const id of stored(s,h)){
+      const k=row.indexOf(null);
+      if(k<0)break;
+      equip(s,id,h,k);
+    }
+  }
+  function buy(s,h,id){
+    if(!s.owned[h]||!skills[id]||s.owned[h].includes(id)||s.gold<price(s,h,id))return false;
+    s.gold-=price(s,h,id);s.owned[h].push(id);return true;
+  }
+  function offerReward(s,id){
+    if(!skills[id]||!s.owned.some(bag=>!bag.includes(id)))return;
+    s.reward=id;s.scene='assign';
+  }
+  function assignReward(s,h){
+    if(s.scene!=='assign'||!s.owned[h]||s.owned[h].includes(s.reward))return false;
+    s.owned[h].push(s.reward);delete s.reward;s.scene='map';return true;
+  }
+  function makeMap(s){
+    s.path=[];s.scene='map';
+    const cols = [
+      shuffle(['battle','event']),shuffle(['battle','gift','shop']),['bless'],
+      shuffle(['rest','elite']),shuffle(['battle','event','shop']),['boss']
+    ];
+    s.map = cols.map((col,x)=>col.map((type,y)=>({
+      type,x,y,links:(cols[x+1]||[]).map((_,i)=>i).filter(i=>col.length!==2||Math.abs(y*2-i)<=1)
+    })));
+  }
+  const reachable=(s,x,y)=>x===s.path.length && (x===0||s.map[x-1][s.path[x-1]].links.includes(y));
+  const nextSkills=s=>shuffle(skills.map((_,i)=>i).filter(i=>s.owned.some(bag=>!bag.includes(i))));
+  function offer(s,type) {
+    s.scene=type;
+    const pool=Object.keys(effects).slice(...(type==='bless'?[0,6]:[6]));
+    s.choices=shuffle(pool.filter(a=>!has(s,a))).slice(0,3);
+  }
+  function choose(s,key) {
+    if(!['bless','curse'].includes(s.scene)||!s.choices.includes(key))return;
+    const curse = s.scene==='curse';
+    s[s.scene].push(key);
+    if(key==='debt') s.gold=Math.max(0,s.gold-40);
+    if(key==='vitality'||key==='blood')for(const unit of s.team){
+      unit.max+=key==='vitality'?32:-18;
+      unit.hp=Math.min(unit.max,unit.hp+(key==='vitality'&&unit.hp>0?32:0));
+    }
+    if(!curse){s.scene='map';return}
+    s.floor++;
+    if(s.floor===5){s.scene='finish';return}
+    recover(s,38,true);
+    makeMap(s);
+  }
+  function heal(s,h,n) {
+    if(h.hp<=0)return 0;
+    const gain=Math.min(h.max-h.hp,Math.round(n*(has(s,'famine')?.7:1)));
+    h.hp+=gain;s.stats.healed+=gain;
+    return gain;
+  }
+  function recover(s,n,revive=false) {
+    for(const h of s.team){
+      if(!h.hp&&revive)h.hp=1;
+      heal(s,h,n);
+    }
+  }
+  const incidents = {
+    spring:['별빛이 고인 샘','무너진 제단에 맑은 물이 고여 있다. 물속에서 금화 몇 닢이 반짝인다.','물을 마신다','생존자 체력 32 회복','바닥을 살핀다','금화 32 G 획득','Sparkles'],
+    spikes:['가시 돋친 보물함','보물함을 여는 순간 발판이 움직인다. 가시가 솟기 전에 손을 뻗을 수 있을까?','보물을 낚아챈다','전원 체력 16 소모 · 68 G 획득','우회한다','피해 없이 통과','TriangleAlert'],
+    ash:['검은 재의 돌풍','뜨거운 재가 통로를 막았다. 석상에 금화를 바치면 잠시 바람이 멎을 것 같다.','금화를 바친다','금화 18 G 소모','전사가 앞장선다','선두 체력 21 소모','Flame'],
+    fairy:['길 잃은 정령','작은 정령이 손짓한다. 시선을 따라가니 버려진 가방과 봉인된 두루마리가 보인다.','봉인을 푼다','미보유 스킬 1개 획득','가방을 챙긴다','금화 44 G 획득','Gem'],
+    rest:['잊힌 야영지','아직 온기가 남은 모닥불이 있다. 수문장을 만나기 전에 잠시 숨을 고른다.','모닥불 곁에서 쉰다','쓰러진 동료 부활 · 전원 체력 55 회복','주변을 수색한다','금화 50 G 획득','TentTree']
+  };
+  function incident(s,choice){
+    let note='';
+    const payHp=(u,v)=>{if(u.hp>0)u.hp=Math.max(1,u.hp-v)};
+    const gain=v=>{s.gold+=v;note='금화 '+v+' G 획득'};
+    const rest=(v,revive)=>{const before=s.stats.healed;recover(s,v,revive);note='파티 체력 '+(s.stats.healed-before)+' 회복'};
+    switch(s.incident){
+      case 'spring':choice?gain(32):rest(32,false);break;
+      case 'spikes':if(!choice){s.team.forEach(h=>payHp(h,16));gain(68)}else note='함정을 피했습니다';break;
+      case 'ash':if(!choice){if(s.gold<18)return;s.gold-=18;note='금화 18 G 소모'}else{payHp(s.team.find(h=>h.hp),21);note='선두가 재를 막았습니다'}break;
+      case 'fairy':if(choice)gain(44);else{const id=nextSkills(s)[0];if(id===undefined)gain(60);else{offerReward(s,id);return ''}}break;
+      case 'rest':choice?gain(50):rest(55,true);break;
+    }
+    s.scene='map';return note;
+  }
+  function visit(s,x,y) {
+    if(s.scene!=='map'||!reachable(s,x,y))return;
+    s.path.push(y);s.stats.rooms++;
+    const {type}=s.map[x][y];
+    if(type==='bless')offer(s,type);
+    else if(['battle','boss','elite'].includes(type))beginBattle(s,type);
+    else if(type==='gift'){
+      s.scene=type;s.choices=nextSkills(s).slice(0,3);
+    }else if(type==='shop')s.scene=type;
+    else {
+      const pool=['spikes',s.route?'ash':'spring','fairy',s.route?'spring':'ash'];
+      if(type==='event')s.stats.events++;
+      s.incident=type==='rest'?'rest':shuffle(pool.filter(e=>e!==s.incident))[0];s.scene='event';
+    }
+  }
+// Coordinates are in arena pixels. One tick is a tenth of a second.
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(v,hi));
+  function deploy(x,y,radius,pace,range,team){
+    return {x,y,px:x,py:y,radius,pace,range,team,face:team==='hero'?1:-1,target:-1,travel:0};
+  }
+  function reach(a,b){return a.range+b.radius}
+  function nearest(unit,list,prior){
+    let best=-1,score=Infinity;
+    for(const i of list){
+      const d=distance(unit,prior[i])-(i===unit.target?52:0);
+      if(d<score){score=d;best=i}
+    }
+    return best;
+  }
+  function movement(s,alive,live){
+    const {members:us,enemies:foes,t}=s.fight;
+    const players=alive.map(i=>us[i]),monsters=live.map(i=>foes[i]),units=players.concat(monsters);
+    const zones=monsters.filter(m=>m.cast).map(m=>m.cast);
+    function steer(u,opponent,advance,side=0,pace=u.pace){
+      const d=distance(opponent,u)||1,dx=(opponent.x-u.x)/d,dy=(opponent.y-u.y)/d;
+      const m=Math.min(1,pace/(Math.hypot(advance,side)||1));
+      u.vx=(dx*advance-dy*side)*m;
+      u.vy=(dy*advance+dx*side)*m;
+      if(Math.abs(dx)>.12)u.face=dx>0?1:-1;
+    }
+    for(const i of alive){
+      const u=us[i];
+      u.target=nearest(u,live,foes);
+      const enemy=foes[u.target],d=distance(u,enemy),r=reach(u,enemy);
+      if(i===0){
+        steer(u,enemy,Math.max(0,d-r+12));
+      }else{
+        // Keep the two ranged allies on different sides of the engagement.
+        const lane=i===1?236+57*Math.sin((t-18)*.153):446+63*Math.cos((t-15)*.155);
+        const advance=d>r-30?d-r+30:d<r*.68?d-r*.68:0;
+        steer(u,enemy,advance,clamp((lane-u.y)*.2,-9,9)*(enemy.x>=u.x?1:-1));
+      }
+      for(const z of zones){
+        if(distance(u,z)<z.radius+26){
+          // Step out of the marked ground, even while waiting for a cooldown.
+          const vx=u.x-z.x,vy=u.y-z.y;
+          const away=Math.hypot(vx,vy)>5?z:{x:u.x+1,y:u.y+(u.y>350?1:-1)};
+          steer(u,away,-u.pace);
+          if((u.y<190&&u.vy<0)||(u.y>510&&u.vy>0))u.vx=u.x<z.x?-u.pace:u.pace;
+        }
+      }
+    }
+    for(const i of live){
+      const e=foes[i];
+      if(e.frozenUntil>t){e.vx=e.vy=0;continue}
+      const flank=e.kind===0&&(i===1||e.count%3===2);
+      e.target=flank?alive.at(-1):nearest(e,alive,us);
+      const h=us[e.target],d=distance(e,h),r=reach(e,h);
+      const side=i===1? -1:1;
+      // Approach on separate arcs. Wolves can circle around a blocking ally.
+      const blocked=units.some(v=>v!==h&&v!==e&&distance(e,v)<e.radius+v.radius+21&&distance(h,v)<d-22);
+      const arc=blocked&&d>r?side*e.pace*1.1:e.kind===2&&d<r+32?Math.cos((t-14)*.135)*8:
+        live.length>1&&d>r+130?side*e.pace*.32:0;
+      steer(e,h,e.cast?0:Math.max(0,d-r+10),e.cast?0:arc);
+    }
+    function bound(u){
+      u.x=clamp(u.x,74+u.radius,1526-u.radius);
+      u.y=clamp(u.y,125+u.radius,586-u.radius);
+    }
+    for(const u of units){
+      u.px=u.x;u.py=u.y;u.x+=u.vx;u.y+=u.vy;bound(u);
+    }
+    // Resolve contacts after everyone has chosen a velocity for this tick.
+    for(let pass=0;pass<4;pass++)for(let i=0;i<units.length;i++)for(let j=i+1;j<units.length;j++){
+      const a=units[i],b=units[j],margin=a.team===b.team?32:11;
+      const d=distance(a,b),push=a.radius+b.radius+margin-d;
+      if(push<=0)continue;
+      const nx=d?(a.x-b.x)/d:1,ny=d?(a.y-b.y)/d:0;
+      const w=a.cast?0:b.cast?1:.5;
+      a.x+=nx*push*w;a.y+=ny*push*w;b.x-=nx*push*(1-w);b.y-=ny*push*(1-w);
+      bound(a);bound(b);
+    }
+    for(const u of units)u.travel+=Math.hypot(u.x-u.px,u.y-u.py);
+  }
+
+  function beginBattle(s,type){
+    const f=s.floor, boss=type==='boss',elite=type==='elite';
+    const levels=s.team.map((_,i)=>levelsFor(s,i));
+    const mage=s.team[1].hp?levels[1]:{};
+    const build=(kind,hp,atk,interval,first)=>({
+      kind,name:['수정 늑대','잿불 골렘',['황혼의 기사','달그림자 기사','심연의 기사','겨울의 군주'][f-1]][kind],
+      hp:Math.round(hp*(kind===2?1.78:1.45)*(has(s,'stone')?1.15:1)), atk:Math.round(atk*(1+(s.route?.10:0)+(has(s,'rage')?.13:0))), interval,due:first,count:0
+    });
+    const common=(a,b=0)=>build(a,(67+f*29+(a?18:0))*(elite?1.3:1),7+f*2+a*3+(elite?3:0),a?23:17,12+5*b);
+    const enemies=boss?[build(2,245+f*105,14+f*4,20,15)] : [common(s.route),common(elite?1-s.route:s.route,1)];
+    if(boss&&f>=3)enemies.push(common(s.route,1));
+    enemies.forEach((e,i)=>{
+      e.max=e.hp;if(mage.frost>=2)e.due+=10;
+      const base=[[49,25,83],[55,14,89],[63,18,98]][e.kind];
+      Object.assign(e,deploy(i?1320:1170,enemies.length===1?336:i?473:221,...base,'enemy'));
+    });
+    const positions=[[450,332,48,22,89],[246,195,45,16,394],[195,480,45,17,462]];
+    const members=s.team.map((unit,i)=>{
+      let order=0;
+      const p=levels[i],u=deploy(...positions[i],'hero');
+      const attackRate=p.blade>=2?.85:p.flurry>=2||p.bolt>=2?.8:1;
+      const shield=(has(s,'ward')?17:0)+(mage.grace>=1?6:0)+(p.wall>=1?15:0)+(p.frost>=1?10:0)+(p.forest>=1?12:0)+(p.guard||0);
+      return {...u,due:6+4*i,shield,hit:0,healing:0,blocked:0,attacks:0,
+        job:s.jobs[i],baseRange:u.range,range:u.range*(p.aim>=1?1.2:1)*(1+(p.reachUp||0)/100),
+        interval:Math.round(unit.interval*(has(s,'speed')?.82:1)*(s.slots[i].includes(10)?.55:1)*attackRate*(1-(p.haste||0)/100)),
+        cooldowns:s.slots[i].map(id=>id===null||!skills[id][2]?null:10+i*4+(order++)*6+(has(s,'fog')?15:0))
+      };
+    });
+    s.scene='battle';
+    s.fight={type,t:0,enemies,members,levels,shots:[],log:[],gold:({battle:28,boss:65,elite:52})[type]+s.route*18-(has(s,'debt')?10:0)};
+  }
+  function tick(s) {
+    if(s.scene!=='battle')return [];
+    const b=s.fight,t=++b.t,events=[],levels=b.levels;
+    const living=()=>b.enemies.filter(e=>e.hp>0);
+    const alive=()=>s.team.map((h,i)=>i).filter(i=>s.team[i].hp>0);
+    const weakest=()=>alive().sort((a,b)=>s.team[a].hp/s.team[a].max-s.team[b].hp/s.team[b].max)[0];
+    const record=(msg,color)=>{b.log.unshift({msg,color});b.log.length=Math.min(10,b.log.length)};
+    const {members:us,enemies:foes}=b;
+    const livingIds=()=>foes.map((e,i)=>i).filter(i=>foes[i].hp>0);
+    function delay(e,ticks){
+      e.due=Math.max(t,e.due)+ticks;
+      if(e.cast)e.cast.end=e.due;
+    }
+    if(levels[1].frost===3&&s.team[1].hp&&t%30===0){
+      const duration=10+Math.round((levels[1].freeze||0)*10);
+      for(const e of living()){e.frozenUntil=t+duration;delay(e,duration)}
+      record('서리 여왕 · 혹한','ice');
+    }
+    movement(s,alive(),livingIds());
+    function damage(i,e,amt,icon,ranged){
+      if(!e?.hp)return;
+      const actual=Math.min(amt,e.hp);
+      b.members[i].hit+=actual;e.hp-=actual;
+      if(!e.hp)delete e.cast;
+      if(icon===6)delay(e,10);
+      if(icon===9&&s.team[i].hp)support(i,i,15,false,icon);
+      if(levels[i].fury>=2&&s.team[i].hp&&icon!=='echo')support(i,i,Math.round(actual*(.15+(levels[i].drain||0)/100)),false,'fury');
+      events.push({src:'h'+i,dst:'e'+foes.indexOf(e),amt,kind:'dmg',icon,ranged});
+    }
+    function strike(i,e,base,icon,delayTicks=0){
+      if(!e?.hp)return;
+      const p=levels[i],a=us[i],d=distance(a,e),j=foes.indexOf(e);
+      const skill=typeof icon==='number';
+      let power=has(s,'power')?1.16:1;
+      if(icon===null){
+        power*=1+(p.basicPower||0)/100;
+        if(p.blade>=1)power*=1.12;
+        if(p.flurry>=1)power*=1.1;
+        if(p.bolt>=1||p.fury>=1)power*=1.15;
+      }
+      if(skill)power*=1+(p.spellPower||0)/100;
+      if(skill&&(p.rune>=1||p.element>=1||p.aim>=2))power*=1.15;
+      if(icon!=='echo'){
+        if(p.fury===3)power*=1.5;
+        if(p.aim===3&&d>a.baseRange*.75)power*=1.6+(p.snipe||0)/100;
+        if(p.hunt===3&&e.hp<=e.max*(.5+(p.execute||0)/100))power*=2;
+      }
+      const amt=Math.round(base*power);
+      const ranged=icon!=='echo'&&(i!==0||d>reach(a,e)||[2,3,5,6,8,13,'rune'].includes(icon));
+      if(!ranged){damage(i,e,amt,icon,false);return}
+      const flight=Math.max(2,Math.round(d/100));
+      function launch(value,visual,wait){
+        b.shots.push({i,j,x:a.x,y:a.y,amt:value,icon:visual,start:t+wait,end:t+wait+flight});
+      }
+      launch(amt,icon,delayTicks);
+      if(skill&&p.element===3)launch(Math.round(amt*(.6+(p.repeat||0)/100)),'element',2);
+      events.push({src:'h'+i,dst:'e'+j,kind:'cast',icon});
+    }
+    b.shots=b.shots.filter(p=>{
+      const e=foes[p.j];
+      if(!e.hp)return false;
+      if(t<p.end)return true;
+      damage(p.i,e,p.amt,p.icon,true);return false;
+    });
+    function support(i,k,n,shield,id) {
+      const u=b.members[k];
+      if(typeof id==='number')n=Math.round(n*(levels[i].grace>=2?1.2:1)*(1+(levels[i].restore||0)/100));
+      const amt=shield?Math.min(60-u.shield,n):heal(s,s.team[k],n);
+      if(shield)u.shield+=amt;else b.members[i].healing+=amt;
+      if(amt)events.push({src:'h'+i,dst:'h'+k,amt,kind:shield?'shield':'heal',icon:id});
+    }
+    for(const i of alive()){
+      if(!living().length)break;
+      const h=s.team[i],m=b.members[i],p=levels[i];
+      const target=()=>foes[nearest(m,livingIds(),foes)];
+      const canAttack=e=>e&&distance(m,e)<=reach(m,e);
+      if(p.grace===3&&t%30===0){
+        alive().forEach(k=>support(i,k,18+(p.prayer||0),false,'grace'));record('대사제 · 치유의 기도','green');
+      }
+      const victim=p.hunt>=2?living().filter(canAttack).sort((a,b)=>a.hp-b.hp)[0]:target();
+      if(m.due<=t&&canAttack(victim)){
+        m.due=t+m.interval;strike(i,victim,h.atk,null);m.attacks++;
+        if(p.blade===3&&m.attacks%3===0){
+          for(let n=0;n<2&&canAttack(target());n++)strike(i,target(),h.atk*(1+(p.combo||0)/100),null);
+          record('검성 · 3연격','gold');
+        }
+        if(p.flurry===3){
+          strike(i,victim,h.atk*(1+(p.gust||0)/100),null,1);record('폭풍 궁수 · 연속 사격','gold');
+        }
+        if(p.bolt===3){
+          living().forEach(e=>strike(i,e,10+(p.barrage||0),'bolt',1));record('마탄술사 · 마탄 난사','gold');
+        }
+        if(p.forest===3){
+          support(i,weakest(),8+(p.bark||0),true,'forest');record('숲의 파수꾼 · 가시 방패','green');
+        }
+      }
+      m.cooldowns.forEach((due,j)=>{
+        if(due===null||due>t||!living().length)return;
+        const id=s.slots[i][j],sk=skills[id],enemy=target();
+        // Ranged magic can be cast during the approach. Other attacks need the
+        // owner's normal reach. AoE skills affect every foe after acquiring a target.
+        const rangedSkill=[2,3,5,6,8,13].includes(id);
+        const inRange=e=>distance(m,e)<=(rangedSkill?Math.max(m.range,470):m.range)+e.radius;
+        const offensive=![1,4,7,11,12].includes(id);
+        if(offensive&&!inRange(enemy))return;
+        m.cooldowns[j]=t+cooldown(id,p);
+        record(h.name+' · '+sk[0],'gold');
+        switch(id){
+          case 0:strike(i,enemy,32,id);break;
+          case 1:support(i,alive()[0],24,true,id);break;
+          case 2:strike(i,enemy,43,id);break;
+          case 3:strike(i,living().filter(inRange).sort((a,b)=>a.hp-b.hp)[0],24,id);break;
+          case 4:support(i,weakest(),21,false,id);break;
+          case 5:living().forEach(e=>strike(i,e,26,id));break;
+          case 6:strike(i,enemy,32,id);break;
+          case 7:alive().forEach(k=>support(i,k,20,false,id));break;
+          case 8:living().forEach(e=>strike(i,e,e===enemy?38:24,id));break;
+          case 9:strike(i,enemy,26,id);break;
+          case 11:alive().forEach(k=>support(i,k,15,true,id));break;
+          case 12:support(i,i,12,false,id);support(i,i,8,true,id);break;
+          case 13:living().forEach(e=>strike(i,e,20,id));break;
+          case 14:strike(i,enemy,enemy.hp*2<=enemy.max?44:22,id);break;
+        }
+        if(offensive&&p.rune===3){
+          living().forEach(e=>strike(i,e,18+(p.burst||0),'rune'));record('마검사 · 룬 폭발','gold');
+        }
+        if(offensive&&p.element===3)record('대마법사 · 이중 주문','gold');
+      });
+    }
+    if(has(s,'echo')&&t%30===0)living().forEach(e=>strike(alive()[0],e,12,'echo'));
+    for(const e of living()){
+      if(e.due>t||!alive().length)continue;
+      const idx=foes.indexOf(e),a=us[e.target];
+      const aoe=!!e.cast;
+      if(!aoe){
+        if(!s.team[e.target]?.hp||distance(e,a)>reach(e,a))continue;
+        e.count++;
+        if(e.kind===2&&e.count%3===2){
+          e.cast={x:a.x,y:a.y,radius:193,start:t,end:t+10};
+          e.due=t+10;
+          record('수문장 · 암흑 파동 예고','red');
+          continue;
+        }
+      }
+      e.due=t+e.interval;
+      const targets=aoe?alive().filter(i=>distance(us[i],e.cast)<=e.cast.radius):[e.target];
+      if(aoe){
+        events.push({kind:'wave',src:'e'+idx,...e.cast});
+        delete e.cast;
+        record(targets.length?'암흑 파동 · '+targets.length+'명 피격':'암흑 파동 회피','red');
+      }
+      function wound(i,raw){
+        const h=s.team[i],u=us[i],p=levels[i];
+        const amount=Math.round(raw*(p.wall>=2?.8:1)*(p.fury===3?1.25:1)*(1-(p.resist||0)/100)),absorb=Math.min(amount,u.shield);
+        u.shield-=absorb;u.blocked+=absorb;s.stats.blocked+=absorb;
+        h.hp=Math.max(0,h.hp-amount+absorb);
+        events.push({src:'e'+idx,dst:'h'+i,kind:'enemy',amt:amount-absorb,icon:aoe?'wave':null});
+        if(!h.hp)record(h.name+' 쓰러짐','red');
+      }
+      for(const i of targets){
+        let raw=Math.round(e.atk*(aoe?.74:1));
+        if(i!==0&&levels[0].wall===3&&s.team[0].hp){
+          const share=Math.floor(raw/2);
+          wound(0,share*(1-(levels[0].intercept||0)/100));raw-=share;record('철벽 기사 · 피해 분담','green');
+        }
+        wound(i,raw);
+      }
+    }
+    if(!alive().length)s.scene='lost';
+    else if(!living().length){
+      s.scene='win';s.gold+=b.gold;s.stats.wins++;
+      if(b.type==='elite')s.stats.elite++;
+      const before=s.stats.healed;
+      s.team.forEach((unit,i)=>heal(s,unit,(s.route?0:8)+(has(s,'dew')?14:0)+(levels[i].forest>=2?15:0)));
+      b.recovered=s.stats.healed-before;
+      b.reward=b.type==='elite'?nextSkills(s)[0]:undefined;
+      // The player chooses the recipient on the reward screen.
+    }
+    return events;
+  }
+  function continueWin(s){
+    if(s.scene!=='win')return;
+    if(s.fight.reward!==undefined)offerReward(s,s.fight.reward); else if(s.fight.type==='boss')offer(s,'curse');
+    else s.scene='map';
+  }
+  return {heroes,skills,paths,traitFor,treeFor,canPromote,thresholds,levelsFor,promote,unequip,slotCount,heroTraits,stored,offerReward,assignReward,price,cooldown,routes,effects,names,incidents,start,equip,autoEquip,buy,makeMap,reachable,visit,choose,incident,tick,continueWin};
+})();
+if(typeof module!=='undefined')module.exports=Tower;
