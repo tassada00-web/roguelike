@@ -1,4 +1,5 @@
 (async()=>{
+const party=require('./party.cjs');
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),path=require('node:path'),{pathToFileURL}=require('node:url');
 const b=await chromium.launch({headless:true,channel:'chrome'});
 const url=pathToFileURL(path.resolve('거울의탑.html')).href;
@@ -34,7 +35,7 @@ async function enter(id){
 async function run(){
   await p.addInitScript(()=>{let seed=312;Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)});
   await p.goto(url);
-  await click('difficulty:easy');await shot('01 원정대 편성');
+  await party.recruitParty(p,'easy');await shot('01 원정대 편성');
   await click('hero:0');await shot('01 카일 개인 설정');
   await click('store');await shot('02 스킬 상점');
   await click('buy:15');await click('buy:17');await click('bag');
@@ -46,7 +47,7 @@ async function run(){
   await click('hero:1');await shot('01 세레나 개인 설정');
   await click('hero:2');await click('store');await click('buy:29');assert.equal(await val(()=>s.gold),0);
   await click('bag');await click('select:29');await click('job:flurry');await click('confirmJob');
-  await click('roster');await click('depart');await shot('03 통로 선택');
+  await click('roster');await party.depart(p);await shot('03 통로 선택');
   await enter(0);await shot('04 탐험 지도');
   await click('manage');await click('depart');
   const seen=new Set();
@@ -96,16 +97,16 @@ async function run(){
   assert.deepEqual(end,['finish',5,24,12,12]);
   console.log(end,await val(()=>s.stats),seen);
   const jobs=await val(()=>s.jobs);assert.deepEqual(jobs,['blade',null,'flurry']);await p.reload();await click('record');assert.equal(await val(()=>s.floor),5);assert.deepEqual(await val(()=>s.jobs),jobs);
-  await click('leaveRecord');await click('difficulty:easy');await click('depart');await enter(1);
+  await click('leaveRecord');await party.recruitParty(p,'easy');await party.depart(p);await enter(1);
   await room(['battle']);await p.waitForFunction(()=>s.fight.t>=17);
   await p.screenshot({path:'기획서용 화면/09 잿불의 성채 전투.png'});
-  await click('reset');await click('restart');assert.equal(await val(()=>s.floor),1);
-  await click('difficulty:easy');await click('depart');await enter(0);await room(['battle']);
+  await party.returnToTitle(p);assert.equal(await val(()=>s.floor),1);
+  await party.recruitParty(p,'easy');await party.depart(p);await enter(0);await room(['battle']);
   await p.waitForFunction(()=>s.fight.t>=12);
   await p.screenshot({path:'기획서용 화면/09 녹음의 회랑 전투.png'});
-  await click('reset');await click('restart');
+  await party.returnToTitle(p);
   await p.setViewportSize({width:1280,height:720});await click('help');await click('close');
-  await click('difficulty:easy');await click('depart');await enter(1);await room(['battle']);
+  await party.recruitParty(p,'easy');await party.depart(p);await enter(1);await room(['battle']);
   await click('speed');await click('speed');await click('continue');
   assert.equal(await val(()=>s.scene),'map');
   assert.deepEqual(errors,[]);

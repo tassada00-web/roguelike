@@ -2,6 +2,7 @@
 const {chromium}=require('playwright'),sharp=require('sharp'),path=require('path'),{pathToFileURL}=require('url');
 const assert=require('node:assert/strict');
 (async()=>{
+const party=require('./party.cjs');
  const browser=await chromium.launch({channel:'chrome'});
  try{
    const p=await browser.newPage({viewport:{width:1920,height:1080},offline:true});
@@ -21,7 +22,7 @@ const assert=require('node:assert/strict');
      await p.waitForTimeout(170);
      await frame(660);
    }
-   await click('difficulty:child');
+   await party.recruitParty(p,'child');
    // Demo with the necessary class-specific drops already in each bag.
    await p.evaluate(()=>{s.owned[0].push(17);s.owned[1].push(6,24,13,8);s.owned[2].push(29)});
    await click('hero:0');await click('select:17');await click('job:blade');await click('confirmJob');

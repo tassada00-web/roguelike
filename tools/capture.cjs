@@ -1,4 +1,5 @@
 (async()=>{
+const party=require('./party.cjs');
 const {chromium}=require('playwright'),sharp=require('sharp'),path=require('path'),{pathToFileURL}=require('url');
 const browser=await chromium.launch({channel:'chrome'});
 try{
@@ -30,13 +31,13 @@ try{
  const url=pathToFileURL(path.resolve('거울의탑.html')).href;
  await p.goto(url);
  for(let i=0;i<12;i++){
-  if(i){await click('reset');await click('restart')}
-  await click('difficulty:child');
+  if(i){await party.returnToTitle(p)}
+  await party.recruitParty(p,'child');
   for(const [h,id,job] of [[0,17,'blade'],[2,29,'flurry']]){
     await click('hero:'+h);await click('store');await click('buy:'+id);
     await click('bag');await click('select:'+id);await click('job:'+job);await click('confirmJob');
   }
-  await click('roster');await click('depart');await click('route:1');await p.locator('.offer').first().click();await visit(['event']);
+  await click('roster');await party.depart(p);await click('route:1');await p.locator('.offer').first().click();await visit(['event']);
   if(await p.evaluate(()=>['spikes','ash'].includes(s.incident)))break;
  }
  await p.waitForTimeout(470);

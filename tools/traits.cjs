@@ -12,7 +12,7 @@ function set(...rows){
 }
 function duel(s){
   for(let i=0;i<3;i++)if(!s.jobs[i]){
-    const k=Object.keys(T.paths[i]).find(key=>T.canPromote(s,i,key));
+    const k=Object.keys(T.pathsFor(s,i)).find(key=>T.canPromote(s,i,key));
     if(k)assert(T.promote(s,i,k));
   }
   s.route=1;T.makeMap(s);s.path=[0,0,0,0,1];T.visit(s,5,0);
@@ -26,13 +26,15 @@ function until(s,t){
   return events;
 }
 const jobs=new Set();
-for(const [i,tree] of T.paths.entries()){
+for(const [kind,tree] of T.paths.entries()){
+  const i=kind%3,ids=T.defaultIds.slice();
+  ids[i]=T.people.find(u=>u.kind===kind).id;
   const allIds=Object.values(tree).flatMap(p=>p.ids).sort((a,b)=>a-b);
-  assert.deepEqual(allIds,all(i));
+  assert.deepEqual(allIds,all(kind));
   for(const [key,p] of Object.entries(tree)){
     jobs.add(p.job);
     // Buy each path with a funded test shop, without relying on random drops.
-    const s=T.start(),ownedBefore=JSON.stringify(s.owned.filter((_,idx)=>idx!==i));
+    const s=T.start('normal',ids),ownedBefore=JSON.stringify(s.owned.filter((_,idx)=>idx!==i));
     s.gold=500;
     const options=p.ids.slice().sort((a,b)=>Number(s.owned[i].includes(b))-Number(s.owned[i].includes(a))||T.price(s,i,a)-T.price(s,i,b));
     assert(!T.promote(s,i,key));
@@ -45,10 +47,10 @@ for(const [i,tree] of T.paths.entries()){
     assert.equal(s.jobs[i],null);assert(T.promote(s,i,key));
     assert.equal(s.jobs[i],key);
     assert(!T.promote(s,i,key));
-    assert.deepEqual(Object.values(p.secondary).flatMap(x=>x.ids).sort((a,b)=>a-b),all(i));
+    assert.deepEqual(Object.values(p.secondary).flatMap(x=>x.ids).sort((a,b)=>a-b),all(kind));
     const stats=T.heroTraits(s,i);assert.equal(Object.keys(stats).length,3);
     for(const [stat,spec] of Object.entries(p.secondary)){
-      const master=T.start(); master.owned[i]=all(i);
+      const master=T.start('normal',ids); master.owned[i]=all(kind);
       master.slots[i].fill(null);p.ids.forEach((id,k)=>T.equip(master,id,i,k));
       assert(T.promote(master,i,key));
       master.slots[i].forEach((_,k)=>T.unequip(master,i,k));
@@ -68,7 +70,7 @@ for(const [i,tree] of T.paths.entries()){
     until(s,60);
   }
 }
-assert.equal(jobs.size,12);
+assert.equal(jobs.size,18);
 for(const [ids,points,level] of [[[],0,0],[[0],5,1],[[0,16],10,1],[[0,15],11,2],[[0,15,16],16,2],[[0,15,17],17,2],[[0,15,17,16],17,2]]){
   const s=set(ids,[2,5],[3,10]),row=T.heroTraits(s,0).blade;
   assert.deepEqual([row.points,row.level],[points,level]);
@@ -138,4 +140,4 @@ for(const [ids,points,level] of [[[],0,0],[[0],5,1],[[0,16],10,1],[[0,15],11,2],
   s.incident='fairy';T.incident(s,0);assert.equal(s.scene,'assign');
   assert(T.assignReward(s,s.team.findIndex((_,i)=>T.canReceive(s,i,s.reward))));
 }
-console.log('All 12 job paths and signatures, thresholds, 36 secondary traits, promotion lock and individual inventories verified.');
+console.log('All 18 job paths, thresholds, 54 secondary traits, promotion lock and individual inventories verified.');

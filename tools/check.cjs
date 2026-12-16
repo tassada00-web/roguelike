@@ -40,8 +40,8 @@ for(const h of [1,2]){
 assert(T.buy(seed,1,12)&&!T.buy(seed,1,12));
 assert(T.equip(seed,12,1,9));assert.equal(seed.slots[0][9],0);
 for(const id of T.skills.keys()){
-  const s=T.start();
-  const eligible=s.team.map((_,i)=>i).filter(i=>T.canUse(i,id));
+  const s=T.start('normal',id<38?T.defaultIds:[8,9,0]);
+  const eligible=s.team.map((_,i)=>i).filter(i=>T.eligible(s,i,id));
   assert.equal(eligible.length,id===12?3:1);
   for(const h of s.team.keys()){
     assert.equal(T.availableSkills(s,h).includes(id),eligible.includes(h));

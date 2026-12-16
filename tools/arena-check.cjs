@@ -67,4 +67,4 @@ for(const route of T.routes.keys())for(const floor of [1,4])for(const boss of [t
     assert(['win','lost'].includes(s.scene));
   }
 }
-console.log('Range, pursuit, flight time, wave hit and dodge, bounds and 80 squad encounters verified.');
+console.log('Range, pursuit, flight time, wave hit and dodge, bounds and 100 squad encounters verified.');

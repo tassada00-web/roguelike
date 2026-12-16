@@ -13,15 +13,17 @@ const heroFrames={
 function heroSheetKey(h,job){
   return job?Tower.paths[h][job].art:'base';
 }
-function heroSpriteSheet(h,job){
+function heroSpriteSheet(h,job,art=-1){
+  if(art>=0)return document.getElementById('sdguild-art');
   return document.getElementById('sd'+heroSheetKey(h,job)+'-art');
 }
 
 // Reuse one crop and one scale for the arena, class preview, and character sheets.
-function renderJobUnit(c,h,job,size){
-  const img=heroSpriteSheet(h,job);
+function renderJobUnit(c,h,job,size,art=-1){
+  const img=heroSpriteSheet(h,job,art);
   if(!img.naturalWidth)return;
-  const [x,y,w,height]=heroFrames[heroSheetKey(h,job)][h];
+  const [x,y,w,height]=art<0?heroFrames[heroSheetKey(h,job)][h]:
+    [Math.floor(art%4*img.naturalWidth/4),art<4?0:444,443,443];
   const scale=size*.95/height;
   c.drawImage(img,x,y,w,height,-w*scale/2,-height*scale/2,w*scale,height*scale);
 }
@@ -135,7 +137,7 @@ class ArenaView{
     }
     c.scale(u.face*(a.hero?1:-1),1);
     if(impact>=0&&impact<1.75)c.filter='brightness(1.7)';
-    if(a.hero)renderJobUnit(c,a.i,u.job,size);
+    if(a.hero)renderJobUnit(c,a.unit.kind,u.job,size,a.unit.art);
     else if(this.art.naturalWidth){
       const width=this.art.naturalWidth/3,height=this.art.naturalHeight/2;
       c.drawImage(this.art,width*a.kind,height,width,height,-size/2,-size/2,size,size);
@@ -180,7 +182,7 @@ class ArenaView{
     c.fillStyle=tail;c.beginPath();c.moveTo(-l,0);c.lineTo(0,-5);c.lineTo(0,5);c.fill();
     this.glow(0,0,23,color);
     c.strokeStyle='#fff';c.lineWidth=2.5;c.beginPath();c.moveTo(-l*.55,0);c.lineTo(0,0);c.stroke();
-    if(p.i===2||p.icon===3){
+    if(this.actors[p.i].unit.kind===2||p.icon===3){
       c.fillStyle='#ffffdd';c.beginPath();c.moveTo(14,0);c.lineTo(-8,-7);c.lineTo(-4,0);c.lineTo(-8,7);c.fill();
     }else this.ring(0,0,9,7,color,3,'#ffffff');
     for(let k=1;k<=6;k++)this.glow(-k*14,Math.sin(k*34+t)*7,5,color+'d5');

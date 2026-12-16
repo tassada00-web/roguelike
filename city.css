@@ -1,0 +1,144 @@
+/* Portrait atlases use a single cell as a cover image for the current frame. */
+.extra-face{container-type:size;overflow:hidden;background:#121522;position:relative}
+.extra-face.portrait{position:absolute}
+.extra-face>i{display:block;position:absolute;top:33%;left:50%;width:max(100.6cqw,67.2cqh);aspect-ratio:2/3;transform:translate(-50%,-33%);background:url(assets/roster.webp) no-repeat;background-size:400% 200%}
+.extra-face>.rogue-skin{background-image:url(assets/rogue.webp);background-size:300% 200%}
+.extra-face>.priest-skin{background-image:url(assets/priest.webp);background-size:300% 200%}
+.r4{--accent:#f5ce75;--g:#653e18;--posy:100%}
+.ground.r4,#sky.world.r4,.field.r4:before{filter:sepia(.68) saturate(1.6)}
+.resume{margin-top:34px;min-width:395px;border-color:var(--gold)}
+.subbtn:disabled{opacity:.48;filter:grayscale(.6)}
+.town #sky{background:center bottom/cover url(assets/city.webp)}
+.town #sky:after{background:#050912d9;backdrop-filter:blur(6px)}
+.scene-city #sky{background-position:center bottom;background-size:100% 813px}
+.scene-city #sky:after{background:linear-gradient(180deg,#090e1f66,transparent 38%,#12112018 63%,#080d19dc 87%);backdrop-filter:none}
+.town-info,.town-actions,.town-info>i,.building-foot,.guild-bar,.training-top,.rankbar,.bond-head,.rounds,.dock-row,.dock-title,.affinity,.quest-line,.pay{display:flex;align-items:center}
+.town-info{margin-left:auto;color:var(--light);gap:9px;font-size:20px}
+.town-info>span{width:1px;height:21px;background:var(--line);margin:0 12px}
+.town-info>i{font-style:normal;font-size:16px;color:#b3bed1;margin-left:6px}
+.scene-city #toast,.town #toast,.scene-pick #toast{left:84%;top:109px;font-size:16px}
+.town-pick{padding:0 70px}
+.town-pick .heading,.building .heading{text-align:center;padding:25px 0 22px}
+.town-pick .heading p,.building .heading p{margin:10px auto 0}
+.portraits{display:grid;grid-template-columns:repeat(5,1fr);gap:16px 20px}
+.person,.candidate{position:relative;isolation:isolate;border:1px solid #ae946d;text-align:left;display:block;height:252px;background:#181a24}
+.person .extra-face>i{top:22%;transform:translate(-50%,-22%)}
+.person:after,.candidate:after{content:'';position:absolute;inset:0;background:linear-gradient(transparent 53%,#080b13dc);z-index:-1}
+.person:hover,.candidate:enabled:hover,.place:hover,.dock-slot:hover,.talent:hover{transform:translateY(-4px);box-shadow:0 2px 26px #efb55e4f;border-color:#f6ce7c}
+.person.chosen{border-color:#ffe0a3;box-shadow:0 0 0 2px #eec273,0 0 24px #ffc87550}
+.pennant,.picked{position:absolute;display:grid;place-items:center}
+.pennant{top:0;left:17px;width:45px;height:51px;clip-path:polygon(0 0,100% 0,100% 80%,50% 100%,0 80%);background:#131522d9;color:var(--accent);padding-bottom:7px}
+.picked{right:13px;top:14px;width:32px;height:32px;border-radius:50%;background:var(--light);color:#50361c;box-shadow:0 4px 16px #0a0b14ba}
+.person-name{position:absolute;bottom:13px;left:20px;right:19px;display:flex;justify-content:space-between;align-items:baseline;text-shadow:0 2px 5px #020202}
+.person-name b{font:700 27px var(--serif);color:var(--cream)}
+.person-name small{color:var(--accent);font-size:17px}
+.town-actions{border-top:1px solid var(--line);gap:30px;margin-top:20px;padding-top:15px}
+.building-foot .coins{display:inline-flex}
+.town-actions div,.building-foot p{margin-right:auto}
+.town-actions b,.guild-bar strong{color:var(--gold);font-size:21px}
+.town-actions p,.building-foot p,.training-top p,.lesson p,.ware p,.talk p,.talent p{color:#c7d0df;font-size:18px;margin-top:5px}
+.town-map{height:607px;position:relative}
+.place{position:absolute;translate:-50% -50%;min-width:208px;gap:12px;padding:10px 22px 10px 13px;justify-content:flex-start;background:linear-gradient(110deg,#151e30f7,#070c17ee);border:1px solid #ddbe80;box-shadow:0 2px 0 #29232a,0 6px 20px #080910cc,inset 0 0 0 3px #090e17,inset 0 0 0 4px #c3a1646b;text-align:left}
+.place:after{content:'';position:absolute;bottom:-7px;left:50%;width:12px;height:12px;transform:rotate(45deg);background:#121624;border-right:1px solid var(--gold);border-bottom:1px solid var(--gold)}
+.place i,.ware i:not(.corners),.talent i:not(.corners){width:54px;height:54px;display:grid;place-items:center;border:1px solid var(--accent);border-radius:50%;background:radial-gradient(#283855,#0b101e);color:var(--accent);font-style:normal}
+.place b{display:block;font:700 23px/1.4 var(--serif);color:var(--cream)}
+.place small{font-size:16px;color:var(--accent)}
+.recruit,.ware,.talent{--accent:#efcb87}
+.training{--accent:#a8e4ff}.inn{--accent:#ffb6aa}.market{--accent:#e2beff}.quests{--accent:#abe6ce}
+.plaza-caption{position:absolute;top:24px;left:50%;translate:-50%;text-align:center;color:#fff1c6;text-shadow:0 2px 8px #040915,0 2px 4px #040915}
+.plaza-caption small{font:700 16px var(--serif);letter-spacing:4px}
+.plaza-caption h1{font-size:37px}
+.tomorrow{position:absolute;right:50px;top:30px;background:#090e19de;height:45px}
+.party-dock{height:206px;background:linear-gradient(180deg,#090e19ee,#0a0f1c);box-shadow:0 -19px 60px #070d1a7d;border-top:1px solid #cba973;padding:16px 55px 0}
+.dock-title{gap:20px}
+.dock-title b{color:var(--light);font-size:20px}
+.dock-title span{color:var(--sub);font-size:16px}
+.dock-swap{font-size:17px;color:var(--gold);margin-left:auto;margin-right:342px}
+.dock-row{gap:17px;margin-top:12px}
+.dock-slot{position:relative;width:370px;height:118px;justify-content:flex-start;text-align:left;background:linear-gradient(120deg,#202c40,#111826);border:1px solid #717483;padding:7px 15px 7px 7px;gap:17px}
+.dock-slot:first-child{border-color:var(--gold)}
+.dock-slot>svg{margin-left:auto;color:var(--gold)}
+.dock-slot .dock-face{height:100%;width:103px;border:1px solid var(--line);background-position:var(--p) 10%}
+.dock-slot b{display:block;font:700 24px/1.65 var(--serif);color:var(--cream)}
+.dock-slot em{font:500 16px var(--sans);color:#becbdd;margin-left:5px}
+.dock-slot small,.affinity{font-size:16px;color:var(--gold)}
+.vacant{justify-content:center;border:1px dashed #848899;background:#101622}
+.vacant>svg{margin:0}
+.affinity{color:#f7b2b5;gap:6px}
+.negative{color:#ff8477}.dock-row .primary{margin-left:auto;min-width:313px;height:100px}
+.building{padding:12px 103px 0;position:relative;height:100%}
+.building-head{position:relative}
+.building-head>.subbtn{position:absolute;top:29px;left:0}
+.building-foot{position:absolute;bottom:30px;left:103px;right:103px;border-top:1px solid var(--line);padding-top:20px;gap:20px}
+.guild-bar{margin:4px 0 19px;gap:14px}
+.guild-bar strong{min-width:205px}
+.guild-bar .subbtn{height:46px}
+.guild-bar .subbtn:last-child{margin-left:auto}
+.subbtn.selected,.owned .subbtn{border-color:var(--green);color:#b3f6e1;background:#123331}
+.candidates,.wares,.lessons,.choices{display:flex;gap:24px;justify-content:center}
+.candidate{flex:1;height:445px}
+.candidate:after{background:linear-gradient(transparent 24%,#080e19db 58%,#080f1c 86%)}
+.candidate-info{position:absolute;bottom:76px;left:25px}
+.candidate-info small{color:var(--light);font-size:18px}
+.candidate-info h2{margin:2px 0 7px}
+.candidate-info p{font-size:17px;color:#d2d9e5;margin-top:8px}
+.candidate>b{position:absolute;bottom:0;left:0;height:56px;display:grid;place-items:center;width:100%;color:var(--gold);border-top:1px solid var(--line);background:#171c28}
+.candidate:disabled>b{color:var(--green);background:#0a292a}
+.candidate:disabled .portrait{filter:brightness(.62)}
+.training-top{margin:20px auto 26px;gap:20px;width:1110px}
+.training-top h2{font-size:25px}
+.training-top b{margin-left:auto;color:var(--gold);font-size:25px}
+.lesson,.ware,.talent,.tavern{position:relative;border:1px solid #aa9163;background:radial-gradient(ellipse at top,#30456599,transparent 72%),var(--panel);text-align:center}
+.lesson{width:544px;padding:47px 26px;height:376px;color:var(--gold)}
+.lesson h2,.talent h2,.ware h2{font-size:30px;margin:17px auto 12px}
+.lesson p{max-width:340px;margin:10px auto 31px;line-height:1.75;min-height:64px}
+.rankbar{gap:10px;justify-content:center}
+.rankbar b{padding:9px 18px;color:#98a1b5;border:1px solid #48536b}
+.rankbar b.active{border-color:var(--gold);background:#473521;color:#ffe1ac}
+.rankbar .subbtn{width:51px;padding:0;font-size:26px}
+.wares{margin-top:42px}.ware,.talent{flex:1;height:444px;padding:42px 18px}
+.ware small{color:var(--accent);font-size:18px}
+.ware i:not(.corners),.talent i:not(.corners){margin:28px auto 30px;width:100px;height:100px;box-shadow:0 0 28px #6fb0f22b}
+.ware h2{margin-bottom:7px}
+.ware p{min-height:65px;margin-bottom:11px}
+.ware .subbtn{width:80%;font-size:20px}
+.ware.owned{border-color:var(--green);--accent:var(--green);background:radial-gradient(ellipse at top,#24635777,transparent 70%),var(--panel)}
+.quests .ware{height:460px;padding-top:14px}
+.quests .ware i:not(.corners){margin-bottom:17px}
+.quests .ware p{min-height:40px;font-size:17px}
+.quests strong{font-size:20px;color:var(--light)}
+.pay{justify-content:center;color:var(--green);margin-bottom:25px}
+.tavern{margin:12px auto 0;display:flex;width:1120px;height:498px;text-align:left;box-shadow:0 10px 60px #02040780;background:linear-gradient(110deg,#3d2d2a,#101623)}
+.tavern-face{width:375px;height:100%;border-right:1px solid var(--line)}
+.talk{padding:21px 40px;flex:1}
+.talk .tabs{height:49px;background:none;padding:0}
+.bond-head{gap:27px;margin:14px 0 9px}
+.bond-head .affinity{font-size:21px}
+.bond-line{color:var(--gold);margin-bottom:6px}
+.talk p{font-size:16px}
+.talk blockquote{margin:17px 0;padding:17px 20px;border-block:1px solid var(--line);color:var(--cream);height:144px;font:600 21px/1.72 var(--serif);background:#130e1838;display:flex;align-items:center}
+.rounds{gap:16px;justify-content:space-between}
+.rounds button{flex:1}
+.empty-inn{display:grid;align-content:center;justify-items:center;color:var(--gold);height:510px;gap:30px}
+.talent-info{text-align:center;margin:25px 0;color:#c5d3e5}
+.talent-info b,.talent strong,.quest-line{color:var(--gold)}
+.talent{flex-direction:column;max-width:355px;height:390px;padding:28px 14px}
+.talent i:not(.corners){margin:0 auto 14px}
+.talent p{min-height:77px}
+.talent h2{font-size:27px}
+.quest-line{display:inline-flex;gap:8px;margin-right:30px}
+.report .quest-line{margin:0}
+.party-camp{padding-top:20px}
+.party-camp .seal{height:73px;width:73px;margin-bottom:10px}
+.party-camp p{margin:10px auto 17px;min-height:52px}
+.completed.summarycard{padding:22px 40px 25px;width:970px}
+.completed.summarycard .seal{width:64px;height:64px;margin-bottom:10px}
+.completed.summarycard>p{margin:12px 0}
+.completed.summarycard .score{padding:10px 0}
+.journey{border-block:1px solid var(--line);padding:15px 0;text-align:left;font-size:17px}
+.journey>div,.journey p{display:flex;align-items:center;gap:14px}
+.journey b,.journey span[data-tip]{color:var(--gold)}
+.journey p{flex-wrap:wrap;gap:10px 20px;margin:10px 0 12px}
+.journey small{margin-left:auto;font-size:16px;color:var(--sub)}
+.journey .quest-line{margin:0 0 0 auto}
+.popup-effects{width:820px;padding:35px}

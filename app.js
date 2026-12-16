@@ -4,7 +4,7 @@ const checkpointKey='winter.demo.checkpoint.1';
 let checkpoint=null,unfinished=null;
 function saveFinish(){
   const {gold,stats,route,owned,bless,curse}=s;
-  checkpoint={gold,route,owned,bless,curse,difficulty:s.difficulty,jobs:s.jobs.slice(),stats:{wins:stats.wins,events:stats.events}};
+  checkpoint={gold,route,owned,bless,curse,ids:s.team.map(u=>u.id),difficulty:s.difficulty,jobs:s.jobs.slice(),stats:{wins:stats.wins,events:stats.events}};
   try{localStorage.setItem(checkpointKey,JSON.stringify(checkpoint))}catch{}
 }
 function readFinish(){
@@ -21,11 +21,42 @@ function readFinish(){
       if(!Array.isArray(data[type])||data[type].length!==expected||!data[type].every(k=>T.pools[type].includes(k)))return;
     }
     const {gold,stats,route,owned,bless,curse}=data;
-    if(!Array.isArray(data.jobs)||data.jobs.length!==3||!data.jobs.every((k,i)=>k===null||Object.hasOwn(T.paths[i],k)))return;
-    checkpoint={gold,stats,route,owned,bless,curse,difficulty,jobs:data.jobs};
+    const ids=data.ids||T.defaultIds;
+    if(!Array.isArray(ids)||ids.length!==3||!ids.every(id=>Number.isInteger(id)&&T.people[id]))return;
+    if(!Array.isArray(data.jobs)||data.jobs.length!==3||!data.jobs.every((k,i)=>k===null||Object.hasOwn(T.paths[T.people[ids[i]].kind],k)))return;
+    checkpoint={ids,gold,stats,route,owned,bless,curse,difficulty,jobs:data.jobs};
   }catch{}
 }
 readFinish();
+const campaignKey='mirror.lumen.campaign.1';
+let saved=null,storageWarning=false;
+function restoreCampaign(){
+  try{
+    const raw=localStorage.getItem(campaignKey);
+    if(!raw)return;
+    const state=JSON.parse(raw,(key,val)=>{
+      if(typeof val==='string'&&/[<>"&]/.test(val))throw Error('Invalid save');
+      return val;
+    });
+    const c=state.city;
+    if(!c||!Object.hasOwn(T.difficulties,state.difficulty)||!state.team.length||
+       state.team.length>3||c.main!==state.team[0].id||!Array.isArray(c.bonds)||
+       !state.team.every((u,i)=>T.people[u.id]?.kind===u.kind&&state.slots[i].length===T.slotCount&&
+         (!state.jobs[i]||Object.hasOwn(T.paths[u.kind],state.jobs[i]))))return;
+    if(![...City.facilities,'gate','bless','curse','map','event','battle','gift','assign','finish','lost','retreat','shop','manage'].includes(state.scene))return;
+    saved=state;
+  }catch{storageWarning=true}
+}
+restoreCampaign();
+function saveCampaign(){
+  if(!s.city||unfinished||s.scene==='win')return;
+  // Reopen loadout screens at their parent view. A battle resumes from deployment.
+  const state={...s,scene:s.scene==='prep'?'city':s.scene};
+  if(state.scene!=='battle')delete state.fight;
+  saved=state;
+  try{localStorage.setItem(campaignKey,JSON.stringify(state));storageWarning=false}catch{storageWarning=true}
+}
+
 const grid=$('#game'), scene=$('#stage'), popup=$('#pop'), tip=$('#tip');
 const newGame=()=>({...T.start(),scene:'difficulty'});
 const mode=()=>T.difficulties[s.difficulty];
@@ -53,15 +84,15 @@ const action=(id,content,cls='',extra='')=>`<button type="button" data-do="${id}
 const glyph=(id,name,title)=>action(id,icon(name,25),'glyph',`aria-label="${title}" data-tip="${title}"`);
 const pic=(i,c='')=>`<span class="pic ${c}" style="--pos:${(i%4)*100/3}% ${Math.floor(i/4)*100/3}%"></span>`;
 
-const face=(i,c='',key=s.jobs[i])=>`<span class="face ${c} ${key?'skin-'+T.paths[i][key].art:''}" data-portrait="${key||'base'}" style="--p:${i*50}%"></span>`;
-const model=(h,key)=>`<canvas class="job-model" width="320" height="320" data-hero="${h}" data-job="${key}" aria-label="${T.paths[h][key].job} 전투 외형"></canvas>`;
+const face=(i,c='',key=s.jobs[i])=>TownView.portrait(s.team[i],c,key);
+const model=(h,key)=>`<canvas class="job-model" width="320" height="320" data-hero="${h}" data-job="${key}" aria-label="${T.pathsFor(s,h)[key].job} 전투 외형"></canvas>`;
 function paintModels(root){
   for(const el of root.querySelectorAll('.job-model')){
     const h=Number(el.dataset.hero),key=el.dataset.job;
-    const img=heroSpriteSheet(h,key);
+    const u=s.team[h],img=heroSpriteSheet(u.kind,key,u.art);
     const paint=()=>{
       const c=el.getContext('2d');c.imageSmoothingQuality='high';
-      c.save();c.translate(160,160);renderJobUnit(c,h,key,294);c.restore();
+      c.save();c.translate(160,160);renderJobUnit(c,u.kind,key,294,u.art);c.restore();
     };
     if(img.naturalWidth)paint();else img.addEventListener('load',paint,{once:true});
   }
@@ -74,12 +105,12 @@ const mapIcons={battle:'Swords',elite:'Skull',boss:'Crown',shop:'ShoppingBag',re
 const mapTips={battle:'자동 전투 · 금화 획득',elite:'강한 적 · 금화와 미보유 스킬 획득',boss:'수문장 처치 후 이번 층 마지막 선택',rest:'파티 부활 및 회복 또는 금화 획득',shop:'스킬 구매 및 장착',gift:'스킬 한 개 또는 금화 획득',event:'행운 또는 함정 · 행동 선택',bless:'이번 층 중간 선택'};
 
 const cap=T.thresholds.at(-1);
-const career=h=>T.paths[h][s.jobs[h]];
+const career=h=>T.pathsFor(s,h)[s.jobs[h]];
 function leading(h){
   if(career(h))return career(h);
   const totals=T.heroTraits(s,h);
   const key=Object.keys(totals).sort((a,b)=>totals[b].points-totals[a].points)[0];
-  return {...T.paths[h][key],points:totals[key].points};
+  return {...T.pathsFor(s,h)[key],points:totals[key].points};
 }
 const skillText=(id,h)=>{
   const [name,type,cd,,desc,n]=T.skills[id],p=T.traitFor(s,h,id);
@@ -110,14 +141,15 @@ function chime(f=530,d=.09,vol=.045,shape='sine'){
   }catch{sound=false}
 }
 function hud(){
-  const choosing=s.scene==='difficulty',inTower=s.route!==null||s.floor>1;
-  const showRecord=checkpoint&&(choosing||(s.scene==='prep'&&editing===null));
+  const choosing=['difficulty','pick'].includes(s.scene),inTower=s.route!==null||s.floor>1;
+  const showRecord=checkpoint&&s.scene==='difficulty';
   $('#hud').innerHTML=`<div class="brand">${emblem}<b>거울의탑</b></div>${choosing?'':`<span class="split"></span><span class="mode" data-tip="${ritualLabel()}">${icon('ShieldHalf',20)} ${mode().name}</span>`}
     ${inTower?`<div class="track">${[1,2,3,4,5].map(n=>`<span class="${n<s.floor?'over':n===s.floor?'current':''}">${n===5?icon('Flag',17):''}${n}층</span>`).join('<i></i>')}</div>`:''}
-    <div class="util">${showRecord?action('record',icon('Flag',18)+' 5층 기록','linkbtn','style="margin:0 19px 0 0"'):''}${choosing?'':coins(s.gold)}<span class="split"></span>
-    ${inTower&&!['shop','manage','finish','lost'].includes(s.scene)?glyph('traits','Gem','직업 특성과 전직'):''}${inTower?glyph('effects','BookOpen','축복과 저주'):''}
+    ${s.city&&!inTower?TownView.info():''}
+    <div class="util">${storageWarning?'<small class="negative">저장 불가</small>':''}${showRecord?action('record',icon('Flag',18)+' 5층 기록','linkbtn','style="margin:0 19px 0 0"'):''}${choosing?'':coins(s.gold)}<span class="split"></span>
+    ${inTower&&!['shop','manage','finish','lost','retreat'].includes(s.scene)?glyph('traits','Gem','직업 특성과 전직'):''}${inTower?glyph('effects','BookOpen','축복과 저주'):''}
     ${glyph('help','CircleHelp','게임 안내')}${glyph('sound',sound?'Volume2':'VolumeX',sound?'소리 끄기':'소리 켜기')}
-    ${glyph('full',document.fullscreenElement?'Minimize':'Maximize','전체 화면 전환')}${!choosing&&s.scene!=='finish'?glyph('reset','RotateCcw','원정 포기'):''}</div>`;
+    ${glyph('full',document.fullscreenElement?'Minimize':'Maximize','전체 화면 전환')}${!choosing&&!s.report&&s.scene!=='finish'?glyph('reset','RotateCcw',s.city&&!s.started?'처음 화면':'원정 포기'):''}</div>`;
 }
 
 function tag(id,h){
@@ -136,7 +168,7 @@ function traitsPanel(h,inspect=false){
   const totals=T.heroTraits(s,h);
   return `<aside class="passives" aria-label="직업 특성" aria-live="polite">${frame}
     <div class="traits-heading"><h2>${s.team[h].name}의 전직</h2><span>17점 달성 시 전직 가능</span></div>
-    ${Object.entries(T.paths[h]).map(([key,p])=>{
+    ${Object.entries(T.pathsFor(s,h)).map(([key,p])=>{
       const {points,total,level,ids,maxed}=totals[key];
       const status=maxed?'전직 가능':`${cap-points}점 남음`;
       const desc=`${p.name} 합계 ${total}점 · ${status}\n${skillList(ids)}\n관련 스킬　${p.ids.map(id=>T.skills[id][0]).join(', ')}`;
@@ -168,11 +200,11 @@ function masteryPanel(h){
   </aside>`;
 }
 function promotionView(){
-  const {h,key}=pendingJob,job=T.paths[h][key],next=T.heroTraits(s,h,key);
+  const {h,key}=pendingJob,job=T.pathsFor(s,h)[key],next=T.heroTraits(s,h,key);
   const needs=cap-T.heroTraits(s,h)[key].points;
   return `<div class="job-art">${face(h,'',key)}<div class="model-badge">${model(h,key)}<span>전투 외형</span></div></div>
     <div class="job-choice">
-      <div class="job-path">${icon('Crown',20)} ${s.team[h].name} <i></i> ${T.heroes[h].role} ${icon('MoveRight',19)} ${job.job}</div>
+      <div class="job-path">${icon('Crown',20)} ${s.team[h].name} <i></i> ${T.people[s.team[h].id].role} ${icon('MoveRight',19)} ${job.job}</div>
       <h2 id="job-title">${job.job} ${needs?'미리보기':'전직'}</h2>
       <div class="job-gains">${job.steps.map((effect,j)=>`<span>${icon(j===2?'Crown':'Check',17)} ${effect}</span>`).join('')}</div>
       <div class="spec-heading">2차 특성 <small>현재 장착 기준</small></div>
@@ -183,7 +215,7 @@ function promotionView(){
 }
 function classLine(h,award){
   const p=award?T.traitFor(s,h,s.reward):leading(h);
-  if(award&&!T.canUse(h,s.reward))return `<span class="traitshort">${T.skillOwner(s.reward)} 전용 스킬</span>`;
+  if(award&&!T.eligible(s,h,s.reward))return `<span class="traitshort">${T.skillOwner(s.reward)} 전용 스킬</span>`;
   if(award&&!p)return '<span class="traitshort">공통 · 모든 직업 사용 가능</span>';
   if(!award&&!s.jobs[h]&&!p.points)return basicAttack(h);
   if(award)return `<span class="traitshort">${tag(s.reward,h)} ${icon('MoveRight',18)} ${p.job||'2차 특성'}</span>`;
@@ -199,7 +231,7 @@ function skillStrip(h){
 }
 function heroCard(unit,h,award=false){
   const taken=award&&!T.canReceive(s,h,s.reward);
-  const label=award?(!T.canUse(h,s.reward)?'직업 불일치':taken?'이미 보유 중':'보관함에 받기'):s.scene==='shop'?'스킬 구매 및 장착':'스킬 설정';
+  const label=award?(!T.eligible(s,h,s.reward)?'직업 불일치':taken?'이미 보유 중':'보관함에 받기'):s.scene==='shop'?'스킬 구매 및 장착':'스킬 설정';
   return action((award?'assign:':'hero:')+h,`${face(h,'portrait')}<span class="portrait-fade"></span>${frame}
      <span class="sigil"><span>${icon(career(h)?.icon||unit.icon,28)}</span></span>
      <span class="details"><span class="identity"><b>${unit.name}</b><span>${s.jobs[h]?icon('Crown',19):''}${unit.role}</span></span>
@@ -250,6 +282,7 @@ function pack(h){
   const canBuy=s.scene==='prep'||s.scene==='shop',pages=Math.max(1,Math.ceil(stock.length/10));
   bagPage=Math.min(pages-1,Math.max(0,bagPage));
   const pageButtons=pages===1?'':`${action('prev',icon('ChevronLeft',17),'pagebtn',bagPage?'':'disabled')}${bagPage+1} / ${pages}${action('next',icon('ChevronRight',17),'pagebtn',bagPage===pages-1?'disabled':'')}`;
+  const budget=s.city&&!s.started?City.spendable(s):s.gold;
   const description=shop?`${s.team[h].name} 전용 구매`:'클릭 또는 드래그로 장착';
   return `<section class="pack">${frame}
     <div class="tabs">${action('bag',`${icon('Backpack',20)} 보관함 <small>${T.stored(s,h).length}</small>`,shop?'':'on')}
@@ -261,7 +294,7 @@ function pack(h){
       const cost=T.price(s,h,id);
       const content=shop?`${pic(T.skillArt(id))}<span class="tile-body"><b>${T.skills[id][0]}</b>${tag(id,h)}${coins(cost)}</span>`:tileBody(id,h);
       return action((shop?'buy:':'select:')+id,content,`tile skillrow ${selected===id?'chosen':''}`,
-        `${skillTip(id,h)} ${shop?(cost>s.gold?'disabled':''):`draggable="true" data-id="${id}"`}`);
+        `${skillTip(id,h)} ${shop?(cost>budget?'disabled':''):`draggable="true" data-id="${id}"`}`);
     }).join('')}${!stock.length?`<span class="empty-note">${shop?'모든 스킬을 보유하고 있습니다.':'보관함이 비어 있습니다.'}</span>`:''}</div></section>`;
 }
 function loadout(){
@@ -269,13 +302,14 @@ function loadout(){
   const h=editing,lead=leading(h);
   const hint=selected!==null?`<em>${T.skills[selected][0]}</em> 스킬과 교체할 슬롯을 선택하세요.`:
     slot?`<em>${slot[1]+1}번 슬롯</em>을 선택했습니다. 보관함이나 다른 슬롯에서 스킬을 고르세요.`:
+    tab==='shop'&&s.city&&!s.started?`용병 고용비를 제외하고 ${City.spendable(s)} G 사용 가능 · 구매한 스킬은 이번 원정에만 적용됩니다.`:
     tab==='shop'?`구매한 스킬은 ${s.team[h].name}의 보관함에 들어갑니다. 금화는 원정대가 공유합니다.`:
     s.jobs[h]?`<em>${lead.job}</em> 전직 확정 · 장착한 스킬에 따라 2차 특성이 달라집니다. 각 특성에는 현재 단계의 수치가 적용됩니다.`:
     lead.points===cap?`<em>전직 가능</em> · ${warning}`:
     `<em>${lead.name} ${cap-lead.points}점</em>을 더 올리면 <em>${lead.job}</em>으로 전직할 수 있습니다. 특성 이름에 마우스를 올리면 관련 스킬이 보입니다.`;
   return `<div class="prep">
    <div class="roster"><div class="personal-head">
-     ${action('roster',icon('ChevronLeft',21)+' 원정대','subbtn')}${heroTabs(h)}</div>
+     ${action('roster',icon('ChevronLeft',21)+(s.city&&s.scene==='prep'?' 광장':' 원정대'),'subbtn')}${heroTabs(h)}</div>
      ${gear(h)}${pack(h)}</div>
    ${traitsPanel(h)}
    <div class="load-foot"><span class="hint">${icon('Info',21)}<span>${hint}</span></span>
@@ -290,7 +324,7 @@ function difficultyPage(){
         <div class="starting">기본 공격 +${T.basicAttackBonus}<b>${d.extra?'추가 스킬 '+d.extra+'개':'추가 스킬 없음'}</b></div>
         <div class="cost">${icon('Sun',20)} 축복 1개 <b>${d.curses?'저주 '+d.curses+'개':'저주 없음'}</b></div>
         <span class="entry">선택 ${icon('ChevronRight',18)}</span>`,'mode-card '+key)).join('')}</div>
-    <p>${icon('Compass',21)} 매 층 통로 입장 · 중간 지점 · 수문장 처치 후, 총 세 번 축복을 선택합니다.</p></section>`;
+    ${saved?action('resume',icon('Play',19)+' 이어하기　'+saved.team[0].name+' · '+T.difficulties[saved.difficulty].name+' · '+saved.city.day+'일차','subbtn resume'):'<p>'+icon('Compass',21)+' 매 층 통로 입장 · 중간 지점 · 수문장 처치 후, 총 세 번 축복을 선택합니다.</p>'}</section>`;
 }
 function gate(){
   return `<section class="gate">${heading(s.floor+'층 통로 선택','통로 효과는 이번 층에만 적용됩니다. 입장 시 '+ritualLabel()+'.')}
@@ -301,7 +335,7 @@ function gate(){
       <p>${r.desc}</p><div class="trait">${icon(r.icon,21)}${r.effect}</div></div>
       <span class="enter">통로 진입 ${icon('MoveRight',24)}</span>`,`route r${i}`);
     }).join('')}</div>
-    ${s.floor===1?action('back',icon('ChevronLeft',19)+' 편성으로 돌아가기','linkbtn'):action('manage',icon('Backpack',19)+' 스킬 관리','linkbtn')}</section>`;
+    ${s.floor===1?action('back',icon('ChevronLeft',19)+(s.city?' 광장으로 돌아가기':' 편성으로 돌아가기'),'linkbtn'):action('manage',icon('Backpack',19)+' 스킬 관리','linkbtn')}</section>`;
 }
 function summary(){
   return `<div class="summary">${s.team.map((h,i)=>action(`manage:${i}`,
@@ -331,7 +365,7 @@ function mapPage(){
     <div class="maphead"><h1>${icon(r.icon,32)} ${r.name}</h1>
       <span class="rule"></span><p>${r.effect}</p>${tokens()}</div>
     <div class="chart">${frame}<svg width="1430" height="500" fill="none">${lines}</svg>${nodes}</div>
-    <div class="maphint">${icon('Compass',20)} ${s.path.length===0?'첫 번째 탐험 지점을 선택하세요.':s.path.length===5?'수문장 처치 후 이번 층 마지막 선택 · '+ritualLabel():'연결된 지점을 선택해 탐험을 이어가세요.'}</div>
+    <div class="maphint">${TownView.questLine()}${icon('Compass',20)} ${s.path.length===0?'첫 번째 탐험 지점을 선택하세요.':s.path.length===5?'수문장 처치 후 이번 층 마지막 선택 · '+ritualLabel():'연결된 지점을 선택해 탐험을 이어가세요.'}</div>
     ${summary()}</section>`;
 }
 
@@ -352,11 +386,12 @@ function choicePage(){
 function eventPage(){
   const ev=s.incident,[title,desc,a,b,c,d,img]=T.incidents[ev];
   const bad=['spikes','ash'].includes(ev);
-  return `<section class="encounter ${bad?'bad':''}"><div class="eventcard">${frame}
+  return `<section class="encounter ${bad?'bad':''}"><div class="eventcard ${s.city&&ev==='rest'?'party-camp':''}">${frame}
      <span class="seal">${icon(img,56)}</span><strong class="tag">${bad?'함정':ev==='rest'?'야영지':'행운'}</strong>
      ${cardTitle(title)}<p>${desc}</p>
      ${action('act:0',`<b>${a}</b><small>${ev==='fairy'&&allCollected()?'금화 60 G 획득':b}</small>${icon('ChevronRight')}`,'evchoice',ev==='ash'&&s.gold<18?'disabled':'')}
      ${action('act:1',`<b>${c}</b><small>${d}</small>${icon('ChevronRight')}`,'evchoice')}
+     ${s.city&&ev==='rest'?action('party','<b>모닥불 파티</b><small>휴식 대신 동료 둘과 호감도 +2</small>'+icon('Heart'),'evchoice'):''}
      </div>${summary()}</section>`;
 }
 let arenaView=null;
@@ -387,13 +422,13 @@ function results(){
      ${action('continue',`${b.reward!==undefined?'받을 캐릭터 선택':b.type==='boss'?'축복 선택':'탐험 계속'} ${icon('MoveRight',26)}`,'primary')}</section></div>`;
 }
 function endPage(){
-  const won=s.scene==='finish';
-  return `<section class="end"><div class="summarycard">${frame}
+  const won=s.scene==='finish',retreat=s.scene==='retreat';
+  return `<section class="end"><div class="summarycard ${s.report?'completed':''}" >${frame}
     <span class="seal">${icon(won?'Flag':'Skull',48)}</span>
-    ${cardTitle(won?'5층 체크포인트':'원정 실패')}<p>${won?'네 층의 수문장을 모두 쓰러뜨렸습니다. 이번 원정은 이곳에서 마칩니다.':`${s.floor}층에서 원정대가 쓰러졌습니다. 스킬 조합을 바꿔 다시 도전하세요.`}</p>
+    ${cardTitle(won?'5층 체크포인트':retreat?'중도 귀환':'원정 실패')}${TownView.report()||`<p>${won?'네 층의 수문장을 모두 쓰러뜨렸습니다. 이번 원정은 이곳에서 마칩니다.':`${s.floor}층에서 원정대가 쓰러졌습니다. 스킬 조합을 바꿔 다시 도전하세요.`}</p>`}
     <div class="score">${[['통과한 층',s.floor-1],['전투 승리',s.stats.wins],['사건',s.stats.events],['보유 스킬',s.owned.flat().length],['남은 금화',s.gold]].map(([k,n])=>`<span><small>${k}</small><b>${n}</b></span>`).join('')}</div>
-    <div class="final-jobs">${s.team.map((h,i)=>`<span>${face(i,'result-face')}${h.name} <b>${career(i)?.job||T.heroes[i].role}</b></span>`).join('')}</div>
-    ${effectList()}${unfinished?action('leaveRecord',icon('ChevronLeft')+' 돌아가기','primary'):action('restart',icon('RotateCcw')+' 새 원정','primary')}</div></section>`;
+    <div class="final-jobs">${s.team.map((h,i)=>`<span>${face(i,'result-face')}${h.name} <b>${career(i)?.job||T.people[h.id].role}</b></span>`).join('')}</div>
+    ${effectList()}${unfinished?action('leaveRecord',icon('ChevronLeft')+' 돌아가기','primary'):s.report?action('returnHome',icon('Castle')+' 도시로 귀환','primary'):action('restart',icon('RotateCcw')+' 새 원정','primary')}</div></section>`;
 }
 function effectList(){
   return `<div class="effects">${['bless','curse'].map(t=>`<div class="${t}"><strong>${icon(t==='bless'?'Sun':'Skull')} ${T.names[t]}　${s[t].length}개</strong>
@@ -401,7 +436,7 @@ function effectList(){
 }
 function displayPopup(){
   tip.hidden=true;
-  scene.inert=overlay==='promotion';
+  scene.inert=!!overlay;
   $('#hud').inert=scene.inert;
   if(!overlay){popup.innerHTML='';return}
   if(overlay==='promotion'){
@@ -411,14 +446,19 @@ function displayPopup(){
   }
   const info={
     help:['원정 안내',`<div class="guide">
+      <p><b>도시와 편성</b>주인공을 정하고 용병 2명을 길드에서 고용하세요. 광장 아래 인물 카드를 누르면 스킬을 구매하고 장착할 수 있습니다. 주점과 야영지 파티에서 호감도를 올리세요.</p>
+      <p><b>성장과 귀환</b>수련원에서 포인트를 쓰고 의뢰를 수락하세요. 귀환하면 계약과 원정 스킬은 초기화되고 주인공의 성장, 영구 특성, 호감도와 금화는 유지됩니다. 다음 원정 자금은 최소 140 G입니다.</p>
       <p><b>직업 특성과 전직</b>개인별 장착 슬롯은 10칸입니다. 5점과 11점에 효과를 얻고 17점부터 전직을 선택합니다. 확정한 직업은 이번 원정에서 변경할 수 없습니다. 이후 장착 점수는 2차 특성에 적용됩니다.</p>
       <p><b>탐험</b>층마다 통로를 새로 고릅니다. 같은 통로가 다시 나올 수 있습니다. 기본 공격은 공통이며 전용 스킬은 해당 직업만 사용합니다.</p>
       <p><b>자동 전투</b>전사는 적에게 접근하고 마법사와 궁수는 거리를 유지합니다. 늑대는 후열을 노립니다. 수문장의 붉은 원이 차오르면 범위 안의 아군만 피해를 받습니다.</p>
       <p><b>축복과 저주</b>매 층 입장, 중간, 수문장 처치 후에 축복을 하나 고릅니다. 이어서 난이도에 따라 저주를 0~3개 고릅니다. 효과는 원정 내내 누적됩니다.</p>
-      <p><b>체크포인트</b>층을 오르면 쓰러진 동료가 부활하고 전원 체력을 38 회복합니다. 전멸하면 실패하며 5층에 도착하면 시연이 끝납니다.</p>
-      <small>Space　전투 일시 정지　　Esc　창 닫기　　5층 도달 기록만 이 브라우저에 저장</small></div>`],
-    traits:['직업 특성과 전직',overlay==='traits'?heroTabs(inspecting,true)+traitsPanel(inspecting,true):''], effects:['축복과 저주',effectList()+'<p>아이콘에 마우스를 올려 효과를 확인하세요.</p>'],
-    reset:['원정을 포기할까요?','<p>현재 원정의 스킬과 금화, 모든 탐험 기록이 초기화됩니다.</p>'+action('restart','원정 포기','subbtn warn')],
+
+      <small>Space　전투 일시 정지　　Esc　창 닫기　　현재 모험 자동 저장 · 전투는 시작 시점부터 재개</small></div>`],
+    traits:['직업 특성과 전직',overlay==='traits'?heroTabs(inspecting,true)+traitsPanel(inspecting,true):''], effects:['축복과 저주',effectList()+TownView.effects()+'<p>아이콘에 마우스를 올려 효과를 확인하세요.</p>'],
+    replace:['새 주인공으로 시작할까요?','<p>저장된 주인공과 레벨, 호감도, 진행 중인 원정이 새 기록으로 교체됩니다.</p>'+action('replace','새로 시작','subbtn warn')],
+    reset:s.city?(s.started?['원정을 그만둘까요?','<p>도시로 돌아가면 용병 계약과 이번 원정의 스킬이 종료됩니다. 동료 호감도가 1씩 감소합니다.</p>'+action('retreat','중도 귀환','subbtn warn')]:
+      ['처음 화면으로 돌아갈까요?','<p>현재 기록은 이어하기로 다시 열 수 있습니다.</p>'+action('restart','처음 화면','subbtn')]):
+      ['원정을 포기할까요?','<p>현재 원정의 스킬과 금화, 모든 탐험 기록이 초기화됩니다.</p>'+action('restart','원정 포기','subbtn warn')],
 
   }[overlay];
   popup.innerHTML=`<div class="veil"><section class="dialog popup-${overlay}" role="dialog" aria-label="${info[0]}" aria-modal="true">${frame}${glyph('close','X','닫기')}${overlay==='traits'?'':cardTitle(info[0])}${info[1]}</section></div>`;
@@ -428,8 +468,9 @@ function displayPopup(){
 function draw(){
   tip.hidden=true;
   const previousTraits=new Map($$('#stage .traitbox').map(el=>[el.dataset.trait,el.dataset.points]));
-  const pages={difficulty:difficultyPage,prep:loadout,assign:()=>lineup(true),manage:loadout,shop:loadout,gate,map:mapPage,event:eventPage,gift:choicePage,bless:choicePage,curse:choicePage,battle:battlePage,lost:endPage,finish:endPage};
-  grid.className='scene-'+s.scene;
+  saveCampaign();
+  const pages={...TownView.pages,retreat:endPage,difficulty:difficultyPage,prep:loadout,assign:()=>lineup(true),manage:loadout,shop:loadout,gate,map:mapPage,event:eventPage,gift:choicePage,bless:choicePage,curse:choicePage,battle:battlePage,lost:endPage,finish:endPage};
+  grid.className='scene-'+s.scene+(City.facilities.includes(s.scene)?' town':'');
   $('#sky').className=s.route===null||s.scene==='finish'?'':`world r${s.route}`;
   const last=scene.dataset.scene;
   const scroll=$('.list')?.scrollTop||0;
@@ -484,7 +525,7 @@ function loop(now){
       resultDelay-=elapsed;
       arenaView?.draw(1,(560-resultDelay)/100);
       if(resultDelay<=0){
-        if(s.scene==='lost')draw();
+        if(s.scene==='lost'){if(s.city)City.settle(s);draw()}
         else {hud();scene.insertAdjacentHTML('beforeend',results());chime(790,.44)}
       }
     }
@@ -501,7 +542,7 @@ function place(id,h,k){
 function doAction(key){
   const [op,a,b]=key.split(':'),n=Number(a),k=Number(b);
   if(overlay==='promotion'&&!['close','confirmJob'].includes(op))return;
-  if(overlay&&overlay!=='promotion'&&!['inspect','close','restart'].includes(op))return;
+  if(overlay&&overlay!=='promotion'&&!['inspect','close','restart','retreat','replace'].includes(op))return;
   if(!['sound','pause','speed'].includes(op))chime();
   switch(op){
     case 'sound':sound=!sound;chime(675,.26);hud();tip.hidden=true;return;
@@ -512,19 +553,31 @@ function doAction(key){
       if(old)scene.querySelector('[data-do="'+old.op+':'+old.key+'"]')?.focus({preventScroll:true});
       return;
     }
-    case 'difficulty':if(s.scene!=='difficulty'||!Object.hasOwn(T.difficulties,a))return;s=T.start(a);break;
+    case 'difficulty':if(s.scene!=='difficulty'||!Object.hasOwn(T.difficulties,a))return;s=T.start(a);s.scene='pick';break;
+    case 'confirmMain':
+      if(saved){overlay='replace';displayPopup();return}
+      TownView.handle('confirmMain');break;
+    case 'replace':overlay=null;TownView.handle('confirmMain');break;
+    case 'resume':
+      if(!saved)return;
+      s=saved;editing=null;tab=s.scene==='shop'?'shop':'bag';paused=false;speed=1;timing=resultDelay=0;
+      if(City.facilities.includes(s.scene))TownView.handle('visit',s.scene);
+      break;
+    case 'retreat':overlay=null;paused=false;s.scene='retreat';City.settle(s);break;
+    case 'returnHome':s=City.returnHome(s);paused=false;timing=resultDelay=0;speed=1;editing=null;tab='bag';clearSelection();break;
     case 'restart':editing=null;bagPage=inspecting=0;unfinished=null;s=newGame();speed=1;paused=false;timing=resultDelay=0;tab='bag';clearSelection();overlay=null;break;
-    case 'record':unfinished=s;s={...T.start(),...checkpoint,floor:5,scene:'finish'};break;
+    case 'record':unfinished=s;s={...T.start(checkpoint.difficulty,checkpoint.ids),...checkpoint,floor:5,scene:'finish'};break;
     case 'leaveRecord':s=unfinished;unfinished=null;break;
     case 'manage':
       s.returnScene=s.scene;s.scene='manage';editing=a===undefined?null:n;
       tab='bag';bagPage=0;clearSelection();break;
     case 'hero':
+      if(s.scene==='city')s.scene='prep';
       if(editing===null)tab=s.scene==='shop'||(s.scene==='prep'&&!s.owned[n].length)?'shop':'bag';
       editing=n;bagPage=0;clearSelection();$('#toast').classList.remove('on');break;
-    case 'roster':editing=null;tab='bag';bagPage=0;clearSelection();$('#toast').classList.remove('on');break;
+    case 'roster':if(s.city&&s.scene==='prep')s.scene='city';editing=null;tab='bag';bagPage=0;clearSelection();$('#toast').classList.remove('on');break;
     case 'preview':case 'job':
-      if(editing===null||s.jobs[editing]||!Object.hasOwn(T.paths[editing],a))return;
+      if(editing===null||s.jobs[editing]||!Object.hasOwn(T.pathsFor(s,editing),a))return;
       if(op==='job'&&!T.canPromote(s,editing,a))return;
       pendingJob={h:editing,key:a,op};overlay='promotion';$('#toast').classList.remove('on');displayPopup();return;
     case 'confirmJob':{
@@ -541,6 +594,7 @@ function doAction(key){
     case 'prev':bagPage--;break;
     case 'next':bagPage++;break;
     case 'buy':
+      if(s.city&&!s.started&&City.spendable(s)<T.price(s,editing,n))return;
       if(T.buy(s,editing,n)){toast(s.team[editing].name+' 보관함 · '+T.skills[n][0]+' 구매 완료');chime(920,.24)}
       break;
     case 'unequip':
@@ -563,14 +617,21 @@ function doAction(key){
       else if(s.scene==='manage')s.scene=s.returnScene;
       else s.scene='map';
       break;
-    case 'back':if(s.scene==='gate'&&s.floor===1)s.scene='prep';break;
-    case 'route':T.enterRoute(s,n);break;
+    case 'back':if(s.scene==='gate'&&s.floor===1)s.scene=s.city?'city':'prep';break;
+    case 'route':if(s.city&&!s.started)City.launch(s,n);else T.enterRoute(s,n);break;
     case 'go':$('#toast').classList.remove('on');T.visit(s,n,k);tab=s.scene==='shop'?'shop':'bag';clearSelection();timing=0;paused=false;break;
     case 'act':{const msg=T.incident(s,n);if(msg)toast(msg);break}
     case 'takegold':s.gold+=55;toast('금화 55 G 획득');s.scene='map';break;
     case 'assign':{const id=s.reward;if(T.assignReward(s,n))toast(s.team[n].name+' 보관함 · '+T.skills[id][0]+' 획득');break} case 'claim':
       if(s.scene==='gift')T.offerReward(s,n);
-      else {toast(T.names[s.scene]+' · '+T.effects[a][0]);T.choose(s,a);if(s.scene==='finish')saveFinish()}
+      else {
+        toast(T.names[s.scene]+' · '+T.effects[a][0]);
+        T.choose(s,a);
+        if(s.scene==='finish'){
+          if(s.city)City.settle(s);
+          saveFinish();
+        }
+      }
       break;
     case 'pause':if(s.scene!=='battle')return;
       paused=!paused;$('#pauseveil').hidden=!paused;
@@ -578,6 +639,7 @@ function doAction(key){
       $('[data-do="pause"]').setAttribute('aria-label',paused?'재개':'일시 정지');return;
     case 'speed':speed=speed===4?1:speed*2;$('[data-do="speed"]').textContent=speed+'×';return;
     case 'continue':T.continueWin(s);break;
+    default:if(!TownView.handle(op,a,n,k))return;
   }
   draw();
 }
@@ -596,6 +658,8 @@ document.addEventListener('keydown',e=>{
     if(overlay)doAction('close');
     else if(slot||selected!==null){clearSelection();draw()}
     else if(editing!==null)doAction('roster');else if(s.scene==='manage')doAction('depart');
+    else if(s.scene==='pick')doAction('pickBack');
+    else if(City.facilities.includes(s.scene)&&s.scene!=='city')doAction('visit:city');
   }else if(e.code==='Space'&&s.scene==='battle'&&!overlay){
     e.preventDefault();if(!e.repeat)doAction('pause');
   }
@@ -612,7 +676,7 @@ function slotPreview(target){
   else T.equip(preview,id,h,k);
   const old=T.heroTraits(s,h),next=T.heroTraits(preview,h);
   return Object.keys(old).filter(key=>old[key].points!==next[key].points)
-    .map(key=>`\n${T.treeFor(s,h)[key].name}  ${old[key].points} → ${next[key].points}점 · ${next[key].maxed&&!s.jobs[h]?T.paths[h][key].job+' 전직 가능':next[key].level?next[key].level+'단계':'잠김'}`).join('');
+    .map(key=>`\n${T.treeFor(s,h)[key].name}  ${old[key].points} → ${next[key].points}점 · ${next[key].maxed&&!s.jobs[h]?T.pathsFor(s,h)[key].job+' 전직 가능':next[key].level?next[key].level+'단계':'잠김'}`).join('');
 }
 document.addEventListener('pointermove',e=>{
   const target=e.target.closest('[data-tip]');
