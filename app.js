@@ -4,23 +4,33 @@ const checkpointKey='winter.demo.checkpoint.1';
 let checkpoint=null,unfinished=null;
 function saveFinish(){
   const {gold,stats,route,owned,bless,curse}=s;
-  checkpoint={gold,route,owned,bless,curse,jobs:s.jobs.slice(),stats:{wins:stats.wins,events:stats.events}};
+  checkpoint={gold,route,owned,bless,curse,difficulty:s.difficulty,jobs:s.jobs.slice(),stats:{wins:stats.wins,events:stats.events}};
   try{localStorage.setItem(checkpointKey,JSON.stringify(checkpoint))}catch{}
 }
 function readFinish(){
   try{
     const data=JSON.parse(localStorage.getItem(checkpointKey));
     if(!data||![data.gold,data.stats.wins,data.stats.events].every(n=>Number.isSafeInteger(n)&&n>=0))return;
-    if(![0,1].includes(data.route)||!Array.isArray(data.owned)||data.owned.length>T.skills.length)return;
-    if(![data.bless,data.curse].every(group=>Array.isArray(group)&&group.length===4&&group.every(k=>Object.keys(T.effects).includes(k))))return;
+    if(!Number.isInteger(data.route)||!T.routes[data.route]||!Array.isArray(data.owned)||data.owned.length!==3||!data.owned.every(Array.isArray))return;
+    // Old records predate difficulty selection and had one pair per floor.
+    const legacy=data.difficulty===undefined;
+    const difficulty=legacy?'normal':data.difficulty;
+    if(!Object.hasOwn(T.difficulties,difficulty))return;
+    for(const type of ['bless','curse']){
+      const expected=legacy?4:12*(type==='bless'?1:T.difficulties[difficulty].curses);
+      if(!Array.isArray(data[type])||data[type].length!==expected||!data[type].every(k=>T.pools[type].includes(k)))return;
+    }
     const {gold,stats,route,owned,bless,curse}=data;
     if(!Array.isArray(data.jobs)||data.jobs.length!==3||!data.jobs.every((k,i)=>k===null||Object.hasOwn(T.paths[i],k)))return;
-    checkpoint={gold,stats,route,owned,bless,curse,jobs:data.jobs};
+    checkpoint={gold,stats,route,owned,bless,curse,difficulty,jobs:data.jobs};
   }catch{}
 }
 readFinish();
 const grid=$('#game'), scene=$('#stage'), popup=$('#pop'), tip=$('#tip');
-let pendingJob=null,editing=null,inspecting=0,bagPage=0; let s=T.start(),overlay=null,tab='bag',selected=null,slot=null,speed=1,paused=false,sound=false,audio,drag=null,scale=1,toastTimer;
+const newGame=()=>({...T.start(),scene:'difficulty'});
+const mode=()=>T.difficulties[s.difficulty];
+const ritualLabel=()=>mode().curses?'축복 1개 · 저주 '+mode().curses+'개':'축복 1개 · 저주 없음';
+let pendingJob=null,editing=null,inspecting=0,bagPage=0; let s=newGame(),overlay=null,tab='bag',selected=null,slot=null,speed=1,paused=false,sound=false,audio,drag=null,scale=1,toastTimer;
 function fit(){
   scale=Math.min(innerWidth/1600,innerHeight/900);
   grid.style.transform=`translate(-50%,-50%) scale(${scale})`;
@@ -61,7 +71,7 @@ const coins=(amount)=>`<span class="coins">${icon('Coins',23)} ${amount.toLocale
 const heading=(label,sub='')=>`<div class="heading"><h1>${label}</h1>${sub?`<p>${sub}</p>`:''}</div>`;
 const cardTitle=(name)=>`<div class="title-line"><i></i><h2>${name}</h2><i></i></div>`;
 const mapIcons={battle:'Swords',elite:'Skull',boss:'Crown',shop:'ShoppingBag',rest:'TentTree',event:'CircleQuestionMark',gift:'PackageOpen',bless:'Sun'};
-const mapTips={battle:'자동 전투 · 금화 획득',elite:'강한 적 · 금화와 미보유 스킬 획득',boss:'층을 지키는 적 · 승리 후 저주 선택',rest:'파티 부활 및 회복 또는 금화 획득',shop:'스킬 구매 및 장착',gift:'스킬 한 개 또는 금화 획득',event:'행운 또는 함정 · 행동 선택',bless:'축복 3개 중 1개 선택'};
+const mapTips={battle:'자동 전투 · 금화 획득',elite:'강한 적 · 금화와 미보유 스킬 획득',boss:'수문장 처치 후 이번 층 마지막 선택',rest:'파티 부활 및 회복 또는 금화 획득',shop:'스킬 구매 및 장착',gift:'스킬 한 개 또는 금화 획득',event:'행운 또는 함정 · 행동 선택',bless:'이번 층 중간 선택'};
 
 const cap=T.thresholds.at(-1);
 const career=h=>T.paths[h][s.jobs[h]];
@@ -75,14 +85,15 @@ const skillText=(id,h)=>{
   const [name,type,cd,,desc,n]=T.skills[id],p=T.traitFor(s,h,id);
   const interval=T.cooldown(id,T.levelsFor(s,h))/10;
   const timing=cd?`${interval}초마다`:'지속 효과';
+  if(!p)return name+' · 공통 · '+timing+'\n'+desc+'\n직업 특성 점수에 영향을 주지 않습니다.';
   const used=s.slots[h].includes(id);
   const available=p.ids.filter(i=>s.slots[h].includes(i)).reduce((sum,i)=>sum+T.skills[i][5],0);
   const note=used?'합산 중':available<cap&&available+n>=cap?(s.jobs[h]?'장착 시 최고 단계':'장착 시 전직 가능'):'장착 시 합산';
-  return `${name} · ${type} · ${timing}\n${desc}\n${p.name} +${n}점 · ${p.job||'2차 특성'} · ${note}`;
+  return `${name} · ${T.skillOwner(id)} 전용 · ${type} · ${timing}\n${desc}\n${p.name} +${n}점 · ${p.job||'2차 특성'} · ${note}`;
 };
 const skillTip=(id,h)=>`data-tip="${skillText(id,h)}"`;
 const effTip=id=>`data-tip="${T.effects[id][0]}\n${T.effects[id][2]}"`;
-const allCollected=()=>s.owned.every(ids=>ids.length===T.skills.length);
+const allCollected=()=>s.team.every((_,h)=>!T.availableSkills(s,h).length);
 function toast(msg) {
   const t=$('#toast');t.textContent=msg;t.classList.add('on');
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),1850);
@@ -99,18 +110,20 @@ function chime(f=530,d=.09,vol=.045,shape='sine'){
   }catch{sound=false}
 }
 function hud(){
-  const inTower=s.route!==null;
-  $('#hud').innerHTML=`<div class="brand">${emblem}<b>거울의탑</b></div><span class="split"></span><span class="mode">${icon('ShieldHalf',20)} 보통</span>
+  const choosing=s.scene==='difficulty',inTower=s.route!==null||s.floor>1;
+  const showRecord=checkpoint&&(choosing||(s.scene==='prep'&&editing===null));
+  $('#hud').innerHTML=`<div class="brand">${emblem}<b>거울의탑</b></div>${choosing?'':`<span class="split"></span><span class="mode" data-tip="${ritualLabel()}">${icon('ShieldHalf',20)} ${mode().name}</span>`}
     ${inTower?`<div class="track">${[1,2,3,4,5].map(n=>`<span class="${n<s.floor?'over':n===s.floor?'current':''}">${n===5?icon('Flag',17):''}${n}층</span>`).join('<i></i>')}</div>`:''}
-    <div class="util">${s.scene==='prep'&&editing===null&&checkpoint?action('record',icon('Flag',18)+' 5층 기록','linkbtn','style="margin:0 19px 0 0"'):''}${coins(s.gold)}<span class="split"></span>
+    <div class="util">${showRecord?action('record',icon('Flag',18)+' 5층 기록','linkbtn','style="margin:0 19px 0 0"'):''}${choosing?'':coins(s.gold)}<span class="split"></span>
     ${inTower&&!['shop','manage','finish','lost'].includes(s.scene)?glyph('traits','Gem','직업 특성과 전직'):''}${inTower?glyph('effects','BookOpen','축복과 저주'):''}
     ${glyph('help','CircleHelp','게임 안내')}${glyph('sound',sound?'Volume2':'VolumeX',sound?'소리 끄기':'소리 켜기')}
-    ${glyph('full',document.fullscreenElement?'Minimize':'Maximize','전체 화면 전환')}${inTower&&s.scene!=='finish'?glyph('reset','RotateCcw','원정 포기'):''}</div>`;
+    ${glyph('full',document.fullscreenElement?'Minimize':'Maximize','전체 화면 전환')}${!choosing&&s.scene!=='finish'?glyph('reset','RotateCcw','원정 포기'):''}</div>`;
 }
 
 function tag(id,h){
   const n=T.skills[id][5];
-  if(h===undefined)return `<span class="tag-score">${icon('Gem',16)} 개인 특성 +${n}</span>`;
+  if(!n)return `<span class="tag-score common-skill">${icon('Gem',16)} 공통</span>`;
+  if(h===undefined)return `<span class="tag-score">${icon('Gem',16)} ${T.skillOwner(id)} 전용 +${n}</span>`;
   const p=T.traitFor(s,h,id);
   return `<span class="tag-score ${p.tone}">${icon(p.icon,15)} ${p.name} +${n}</span>`;
 }
@@ -170,16 +183,23 @@ function promotionView(){
 }
 function classLine(h,award){
   const p=award?T.traitFor(s,h,s.reward):leading(h);
+  if(award&&!T.canUse(h,s.reward))return `<span class="traitshort">${T.skillOwner(s.reward)} 전용 스킬</span>`;
+  if(award&&!p)return '<span class="traitshort">공통 · 모든 직업 사용 가능</span>';
+  if(!award&&!s.jobs[h]&&!p.points)return basicAttack(h);
   if(award)return `<span class="traitshort">${tag(s.reward,h)} ${icon('MoveRight',18)} ${p.job||'2차 특성'}</span>`;
   const text=s.jobs[h]?p.steps[2]:`${p.name} ${p.points} / ${cap}　→　${p.job}`;
   return `<span class="traitshort"><span class="${p.tone}">${icon(s.jobs[h]?'Crown':p.icon,18)} ${text}</span></span>`;
 }
+function basicAttack(h){
+  const unit=s.team[h];
+  return `<span class="traitshort innate" data-tip="모든 직업의 공통 특성입니다. 장착 칸을 쓰지 않고 자동으로 발동합니다.">${icon('Sword',17)} 공통 · 기본 공격 +${T.basicAttackBonus}　${unit.atk} 피해 / ${unit.interval/10}초</span>`;
+}
 function skillStrip(h){
-  return `<span class="strip">${s.slots[h].map(id=>id===null?'<i></i>':`<i ${skillTip(id,h)}>${pic(id)}</i>`).join('')}</span>`;
+  return `<span class="strip">${s.slots[h].map(id=>id===null?'<i></i>':`<i ${skillTip(id,h)}>${pic(T.skillArt(id))}</i>`).join('')}</span>`;
 }
 function heroCard(unit,h,award=false){
-  const taken=award&&s.owned[h].includes(s.reward);
-  const label=award?(taken?'이미 보유 중':'보관함에 받기'):s.scene==='shop'?'스킬 구매 및 장착':'스킬 설정';
+  const taken=award&&!T.canReceive(s,h,s.reward);
+  const label=award?(!T.canUse(h,s.reward)?'직업 불일치':taken?'이미 보유 중':'보관함에 받기'):s.scene==='shop'?'스킬 구매 및 장착':'스킬 설정';
   return action((award?'assign:':'hero:')+h,`${face(h,'portrait')}<span class="portrait-fade"></span>${frame}
      <span class="sigil"><span>${icon(career(h)?.icon||unit.icon,28)}</span></span>
      <span class="details"><span class="identity"><b>${unit.name}</b><span>${s.jobs[h]?icon('Crown',19):''}${unit.role}</span></span>
@@ -193,8 +213,10 @@ function heroCard(unit,h,award=false){
 function lineup(award=false){
   const merchant=s.scene==='shop',home=s.scene==='prep';
   const pageTitle=award?'스킬을 받을 캐릭터 선택':merchant?'떠돌이 상점':'원정대 편성';
-  const intro=award?`${pic(s.reward)} ${T.skills[s.reward][0]} ${tag(s.reward)}`:'';
-  const hint=award?'선택한 캐릭터의 보관함에 추가됩니다.':merchant?'스킬을 구매할 캐릭터를 고르세요. 같은 스킬도 직업마다 다른 특성을 올립니다.':'캐릭터를 눌러 스킬을 장착하세요. 특성 17점을 채우면 외형과 2차 특성을 확인하고 전직할 수 있습니다.';
+  const intro=award?`${pic(T.skillArt(s.reward))} ${T.skills[s.reward][0]} ${tag(s.reward)}`:'';
+  const hint=award?'선택한 캐릭터의 보관함에 추가됩니다.':merchant?'스킬을 구매할 캐릭터를 고르세요. 공통 스킬과 해당 직업 전용 스킬만 구매할 수 있습니다.':
+    home?'공통 특성 · 기본 공격 +1이 적용되었습니다. 캐릭터를 눌러 스킬을 구매하고 장착하세요. 직업 특성 17점부터 전직할 수 있습니다.':
+    '캐릭터를 눌러 보관함의 스킬을 장착하거나 교체하세요. 직업 특성 17점부터 전직할 수 있습니다.';
   return `<section class="party-page">
     <div class="roster-top"><h1>${pageTitle}</h1><span class="rule"></span>
      ${award?`<span class="prize" data-tip="${T.skills[s.reward][4]}">${intro}</span>`:''}</div>
@@ -207,13 +229,13 @@ function heroTabs(h,inspect=false){
     `${face(i,'tab-face')}<span>${unit.name}<small class="${s.jobs[i]?'advanced-role':''}">${s.jobs[i]?'전직 · ':''}${unit.role}</small></span>`,h===i?'on':'',`aria-pressed="${h===i}"`)).join('')}</div>`;
 }
 function tileBody(id,h){
-  return `${pic(id)}<span class="tile-body"><b>${T.skills[id][0]}</b>${tag(id,h)}</span>`;
+  return `${pic(T.skillArt(id))}<span class="tile-body"><b>${T.skills[id][0]}</b>${tag(id,h)}</span>`;
 }
 function gear(h){
   const row=s.slots[h],count=row.filter(id=>id!==null).length;
   return `<section class="gear">${frame}<div class="bar">
     <h2>${icon('Swords',21)} 장착 슬롯 <small>${count} / ${T.slotCount}</small></h2>
-    <span class="rule"></span>${action('auto',icon('WandSparkles',17)+' 자동 장착','subbtn',count===T.slotCount||!T.stored(s,h).length?'disabled':'')}</div>
+    <span class="rule"></span>${basicAttack(h)}${action('auto',icon('WandSparkles',17)+' 자동 장착','subbtn',count===T.slotCount||!T.stored(s,h).length?'disabled':'')}</div>
     <div class="slots">${row.map((id,k)=>{
       const active=slot&&slot[1]===k,filled=id!==null;
       const contents=filled?tileBody(id,h):`<small class="slotno">${String(k+1).padStart(2,'0')}</small>${icon('Plus',24)}`;
@@ -224,7 +246,7 @@ function gear(h){
 }
 function pack(h){
   const shop=tab==='shop';
-  const stock=shop?T.skills.map((_,i)=>i).filter(id=>!s.owned[h].includes(id)):T.stored(s,h);
+  const stock=shop?T.availableSkills(s,h):T.stored(s,h);
   const canBuy=s.scene==='prep'||s.scene==='shop',pages=Math.max(1,Math.ceil(stock.length/10));
   bagPage=Math.min(pages-1,Math.max(0,bagPage));
   const pageButtons=pages===1?'':`${action('prev',icon('ChevronLeft',17),'pagebtn',bagPage?'':'disabled')}${bagPage+1} / ${pages}${action('next',icon('ChevronRight',17),'pagebtn',bagPage===pages-1?'disabled':'')}`;
@@ -237,7 +259,7 @@ function pack(h){
       const id=stock[i+bagPage*10];
       if(id===undefined)return '<span class="blank-tile"></span>';
       const cost=T.price(s,h,id);
-      const content=shop?`${pic(id)}<span class="tile-body"><b>${T.skills[id][0]}</b>${tag(id,h)}${coins(cost)}</span>`:tileBody(id,h);
+      const content=shop?`${pic(T.skillArt(id))}<span class="tile-body"><b>${T.skills[id][0]}</b>${tag(id,h)}${coins(cost)}</span>`:tileBody(id,h);
       return action((shop?'buy:':'select:')+id,content,`tile skillrow ${selected===id?'chosen':''}`,
         `${skillTip(id,h)} ${shop?(cost>s.gold?'disabled':''):`draggable="true" data-id="${id}"`}`);
     }).join('')}${!stock.length?`<span class="empty-note">${shop?'모든 스킬을 보유하고 있습니다.':'보관함이 비어 있습니다.'}</span>`:''}</div></section>`;
@@ -259,13 +281,27 @@ function loadout(){
    <div class="load-foot"><span class="hint">${icon('Info',21)}<span>${hint}</span></span>
    ${action('roster',`설정 완료 ${icon('Check',27)}`,'primary')}</div></div>`;
 }
+function difficultyPage(){
+  const badges=['Heart','Shield','Swords','Flame','Skull'];
+  return `<section class="difficulty">${heading('난이도 선택','모든 캐릭터에게 공통 특성인 기본 공격 +1을 부여합니다. 추가 스킬은 캐릭터마다 지급됩니다.')}
+    <div class="modes">${Object.entries(T.difficulties).map(([key,d],i)=>
+      action('difficulty:'+key,`${frame}<span class="seal">${icon(badges[i],46)}</span>
+        <h2>${d.name}</h2><div class="pips" aria-hidden="true">${badges.map((_,j)=>`<i class="${j<=i?'lit':''}"></i>`).join('')}</div>
+        <div class="starting">기본 공격 +${T.basicAttackBonus}<b>${d.extra?'추가 스킬 '+d.extra+'개':'추가 스킬 없음'}</b></div>
+        <div class="cost">${icon('Sun',20)} 축복 1개 <b>${d.curses?'저주 '+d.curses+'개':'저주 없음'}</b></div>
+        <span class="entry">선택 ${icon('ChevronRight',18)}</span>`,'mode-card '+key)).join('')}</div>
+    <p>${icon('Compass',21)} 매 층 통로 입장 · 중간 지점 · 수문장 처치 후, 총 세 번 축복을 선택합니다.</p></section>`;
+}
 function gate(){
-  return `<section class="gate">${heading('통로 선택','선택한 통로의 환경은 5층 체크포인트에 도착할 때까지 유지됩니다.')}
-    <div class="routes">${T.routes.map((r,i)=>action(`route:${i}`,`<div class="ground r${i}"></div><div class="gatefade"></div>${frame}
+  return `<section class="gate">${heading(s.floor+'층 통로 선택','통로 효과는 이번 층에만 적용됩니다. 입장 시 '+ritualLabel()+'.')}
+    <div class="routes">${s.routeOptions.map(i=>{
+      const r=T.routes[i];
+      return action(`route:${i}`,`<div class="ground r${i}"></div><div class="gatefade"></div>${frame}
       <div class="destination"><span class="gem">${icon(r.icon,33)}</span><h2>${r.name}</h2>
-      <p>${r.desc}</p><div class="trait">${i?icon('Flame',21):icon('HeartPulse',21)}${r.effect}</div></div>
-      <span class="enter">${'통로 진입'} ${icon('MoveRight',24)}</span>`,`route r${i}`)).join('')}</div>
-    ${action('back',icon('ChevronLeft',19)+' 편성으로 돌아가기','linkbtn')}</section>`;
+      <p>${r.desc}</p><div class="trait">${icon(r.icon,21)}${r.effect}</div></div>
+      <span class="enter">통로 진입 ${icon('MoveRight',24)}</span>`,`route r${i}`);
+    }).join('')}</div>
+    ${s.floor===1?action('back',icon('ChevronLeft',19)+' 편성으로 돌아가기','linkbtn'):action('manage',icon('Backpack',19)+' 스킬 관리','linkbtn')}</section>`;
 }
 function summary(){
   return `<div class="summary">${s.team.map((h,i)=>action(`manage:${i}`,
@@ -287,28 +323,29 @@ function mapPage(){
       lines+=`<path d="M${a} ${b} C${a+96} ${b},${c-96} ${d},${c} ${d}" class="${done&&s.path[x+1]===i?'visited':here?'open':''}"/>`;
     }
     nodes+=action(`go:${x}:${y}`,`<span>${icon(mapIcons[type],['boss','bless'].includes(type)?38:29)}</span>
-       <strong>${T.names[type]}</strong>${done?`<small>${icon('Check',15)}</small>`:''}`,
+       <strong>${type==='bless'&&mode().curses?'축복과 저주':T.names[type]}</strong>${done?`<small>${icon('Check',15)}</small>`:''}`,
       `node ${type} ${ready?'ready':here?'here':done?'done':x<s.path.length?'past':''}`,
-      `style="left:${a}px;top:${b}px" data-tip="${mapTips[type]}" ${ready?'':'disabled'}`);
+      `style="left:${a}px;top:${b}px" data-tip="${mapTips[type]}${['boss','bless'].includes(type)?' · '+ritualLabel():''}" ${ready?'':'disabled'}`);
   }
   return `<section class="mapview">
     <div class="maphead"><h1>${icon(r.icon,32)} ${r.name}</h1>
       <span class="rule"></span><p>${r.effect}</p>${tokens()}</div>
     <div class="chart">${frame}<svg width="1430" height="500" fill="none">${lines}</svg>${nodes}</div>
-    <div class="maphint">${icon('Compass',20)} ${s.path.length===0?'첫 번째 탐험 지점을 선택하세요.':s.path.length===5?'수문장을 처치하면 저주를 선택하고 다음 층으로 이동합니다.':'연결된 지점을 선택해 탐험을 이어가세요.'}</div>
+    <div class="maphint">${icon('Compass',20)} ${s.path.length===0?'첫 번째 탐험 지점을 선택하세요.':s.path.length===5?'수문장 처치 후 이번 층 마지막 선택 · '+ritualLabel():'연결된 지점을 선택해 탐험을 이어가세요.'}</div>
     ${summary()}</section>`;
 }
 
 function choicePage(){
   const type=s.scene,gift=type==='gift',bless=type==='bless';
-  const title=gift?'봉인된 보물함':bless?'축복 선택':'저주 선택';
-  const desc=gift?'스킬 하나를 가져가거나 금화를 챙기세요.':bless?'탑의 은총이 깃듭니다. 이번 원정에 적용할 축복을 하나 선택하세요.':
-    `${s.floor}층을 돌파했습니다. ${s.floor===4?'체크포인트에 도달하기':'다음 층으로 올라가기'} 위해 저주 하나를 선택하세요.`;
+  const step={entry:'입장',middle:'중간 지점',boss:'수문장 처치'}[s.ritual?.stage];
+  const title=gift?'봉인된 보물함':bless?'축복 선택':`저주 선택　${s.ritual.chosen.length+1} / ${mode().curses}`;
+  const desc=gift?'스킬 하나를 가져가거나 금화를 챙기세요.':
+    `${s.floor}층 · ${step}　|　${ritualLabel()}　|　선택한 효과는 원정이 끝날 때까지 누적됩니다.`;
   return `<section class="choosing ${type}">${heading(title,desc)}
     <div class="offers">${s.choices.map(id=>{
-      const [name,img,text]=gift?[T.skills[id][0],id,T.skills[id][4]]:T.effects[id];
+      const [name,img,text]=gift?[T.skills[id][0],T.skillArt(id),T.skills[id][4]]:T.effects[id];
       return action(`claim:${id}`,`${frame}<div class="roundart">${pic(img)}</div>${cardTitle(name)}
-      <p>${text}${gift?tag(id):''}</p><span>선택 ${icon('ChevronRight',18)}</span>`,'offer');
+      <p>${text}${gift?tag(id):''}</p><span>${!gift&&T.count(s[type],id)?'보유 '+T.count(s[type],id)+'회 · ':''}선택 ${icon('ChevronRight',18)}</span>`,'offer');
     }).join('')||'<h2>이미 모든 스킬을 보유하고 있습니다.</h2>'}</div>
     ${gift?action('takegold',`${coins(55)} 획득`,'subbtn'):tokens()}</section>`;
 }
@@ -326,7 +363,7 @@ let arenaView=null;
 function battlePage(){
   const b=s.fight;
   return `<section class="battle">
-   <div class="field ${s.route?'cinder':'grove'}">
+   <div class="field r${s.route}">
     <canvas id="board" aria-label="탑뷰 자동 전투 전장"></canvas>
     <div class="battlehead">
       <div class="zone-label"><h1>${icon(mapIcons[b.type],25)}${T.names[b.type]}</h1><span>${T.routes[s.route].name}</span></div>
@@ -336,7 +373,7 @@ function battlePage(){
     <div id="pauseveil" hidden>일시 정지</div></div>
    <div class="combatfoot">${s.team.map((h,i)=>`<article class="monitor">
     <div class="battle-face">${face(i,'crop')}<small class="${s.jobs[i]?'promoted':''}">${h.role}</small></div><div class="readout"><div><b>${h.name}</b><span id="v${i}"></span></div>
-    ${health(h,`mon${i}`)}<div class="cooldowns">${s.slots[i].map((id,k)=>id===null?'<span class="empty"></span>':`<span class="casting" ${skillTip(id,i)}>${pic(id)}<small id="cd${i}${k}"></small></span>`).join('')}</div>
+    ${health(h,`mon${i}`)}<div class="cooldowns">${s.slots[i].map((id,k)=>id===null?'<span class="empty"></span>':`<span class="casting" ${skillTip(id,i)}>${pic(T.skillArt(id))}<small id="cd${i}${k}"></small></span>`).join('')}</div>
     </div></article>`).join('')}<div class="combatlog"><strong>${icon('ScrollText',20)}전투 기록</strong><div id="log"></div></div></div></section>`;
 }
 function results(){
@@ -347,7 +384,7 @@ function results(){
       ${b.reward!==undefined?`<span>스킬 획득 · ${T.skills[b.reward][0]}</span>`:''}</div>
      <table><thead><tr><th>원정대</th><th>준 피해</th><th>막은 피해</th><th>회복량</th><th>남은 체력</th></tr></thead>
       <tbody>${b.members.map((m,i)=>`<tr><td>${s.team[i].name}<small class="result-role">${s.team[i].role}</small></td><td>${m.hit}</td><td>${m.blocked}</td><td>${m.healing}</td><td>${s.team[i].hp}</td></tr>`).join('')}</tbody></table>
-     ${action('continue',`${b.reward!==undefined?'받을 캐릭터 선택':b.type==='boss'?'저주 선택':'탐험 계속'} ${icon('MoveRight',26)}`,'primary')}</section></div>`;
+     ${action('continue',`${b.reward!==undefined?'받을 캐릭터 선택':b.type==='boss'?'축복 선택':'탐험 계속'} ${icon('MoveRight',26)}`,'primary')}</section></div>`;
 }
 function endPage(){
   const won=s.scene==='finish';
@@ -359,8 +396,8 @@ function endPage(){
     ${effectList()}${unfinished?action('leaveRecord',icon('ChevronLeft')+' 돌아가기','primary'):action('restart',icon('RotateCcw')+' 새 원정','primary')}</div></section>`;
 }
 function effectList(){
-  return `<div class="effects">${['bless','curse'].map(t=>`<div class="${t}"><strong>${icon(t==='bless'?'Sun':'Skull')} ${T.names[t]}</strong>
-    ${s[t].map(id=>`<div ${effTip(id)}>${pic(T.effects[id][1])}<span>${T.effects[id][0]}</span></div>`).join('')||'<p>아직 없습니다.</p>'}</div>`).join('')}</div>`;
+  return `<div class="effects">${['bless','curse'].map(t=>`<div class="${t}"><strong>${icon(t==='bless'?'Sun':'Skull')} ${T.names[t]}　${s[t].length}개</strong>
+    ${[...new Set(s[t])].map(id=>`<div ${effTip(id)}>${pic(T.effects[id][1])}<span>${T.effects[id][0]}</span><b>×${T.count(s[t],id)}</b></div>`).join('')||'<p>아직 없습니다.</p>'}</div>`).join('')}</div>`;
 }
 function displayPopup(){
   tip.hidden=true;
@@ -375,9 +412,9 @@ function displayPopup(){
   const info={
     help:['원정 안내',`<div class="guide">
       <p><b>직업 특성과 전직</b>개인별 장착 슬롯은 10칸입니다. 5점과 11점에 효과를 얻고 17점부터 전직을 선택합니다. 확정한 직업은 이번 원정에서 변경할 수 없습니다. 이후 장착 점수는 2차 특성에 적용됩니다.</p>
-      <p><b>탐험</b>통로를 하나 고르면 4층까지 그 환경이 이어집니다. 빛나는 지점을 눌러 이동하세요. 지도에서는 언제든 스킬을 바꿀 수 있습니다.</p>
+      <p><b>탐험</b>층마다 통로를 새로 고릅니다. 같은 통로가 다시 나올 수 있습니다. 기본 공격은 공통이며 전용 스킬은 해당 직업만 사용합니다.</p>
       <p><b>자동 전투</b>전사는 적에게 접근하고 마법사와 궁수는 거리를 유지합니다. 늑대는 후열을 노립니다. 수문장의 붉은 원이 차오르면 범위 안의 아군만 피해를 받습니다.</p>
-      <p><b>축복과 저주</b>각 층 중간에 축복을, 수문장 격파 후 저주를 고릅니다. 선택한 효과는 원정이 끝날 때까지 유지됩니다.</p>
+      <p><b>축복과 저주</b>매 층 입장, 중간, 수문장 처치 후에 축복을 하나 고릅니다. 이어서 난이도에 따라 저주를 0~3개 고릅니다. 효과는 원정 내내 누적됩니다.</p>
       <p><b>체크포인트</b>층을 오르면 쓰러진 동료가 부활하고 전원 체력을 38 회복합니다. 전멸하면 실패하며 5층에 도착하면 시연이 끝납니다.</p>
       <small>Space　전투 일시 정지　　Esc　창 닫기　　5층 도달 기록만 이 브라우저에 저장</small></div>`],
     traits:['직업 특성과 전직',overlay==='traits'?heroTabs(inspecting,true)+traitsPanel(inspecting,true):''], effects:['축복과 저주',effectList()+'<p>아이콘에 마우스를 올려 효과를 확인하세요.</p>'],
@@ -391,7 +428,7 @@ function displayPopup(){
 function draw(){
   tip.hidden=true;
   const previousTraits=new Map($$('#stage .traitbox').map(el=>[el.dataset.trait,el.dataset.points]));
-  const pages={prep:loadout,assign:()=>lineup(true),manage:loadout,shop:loadout,gate,map:mapPage,event:eventPage,gift:choicePage,bless:choicePage,curse:choicePage,battle:battlePage,lost:endPage,finish:endPage};
+  const pages={difficulty:difficultyPage,prep:loadout,assign:()=>lineup(true),manage:loadout,shop:loadout,gate,map:mapPage,event:eventPage,gift:choicePage,bless:choicePage,curse:choicePage,battle:battlePage,lost:endPage,finish:endPage};
   grid.className='scene-'+s.scene;
   $('#sky').className=s.route===null||s.scene==='finish'?'':`world r${s.route}`;
   const last=scene.dataset.scene;
@@ -475,14 +512,15 @@ function doAction(key){
       if(old)scene.querySelector('[data-do="'+old.op+':'+old.key+'"]')?.focus({preventScroll:true});
       return;
     }
-    case 'restart':editing=null;bagPage=inspecting=0;unfinished=null;s=T.start();speed=1;paused=false;timing=resultDelay=0;tab='bag';clearSelection();overlay=null;break;
-case 'record':unfinished=s;s={...T.start(),...checkpoint,floor:5,scene:'finish'};break;
+    case 'difficulty':if(s.scene!=='difficulty'||!Object.hasOwn(T.difficulties,a))return;s=T.start(a);break;
+    case 'restart':editing=null;bagPage=inspecting=0;unfinished=null;s=newGame();speed=1;paused=false;timing=resultDelay=0;tab='bag';clearSelection();overlay=null;break;
+    case 'record':unfinished=s;s={...T.start(),...checkpoint,floor:5,scene:'finish'};break;
     case 'leaveRecord':s=unfinished;unfinished=null;break;
     case 'manage':
       s.returnScene=s.scene;s.scene='manage';editing=a===undefined?null:n;
       tab='bag';bagPage=0;clearSelection();break;
     case 'hero':
-      if(editing===null)tab=s.scene==='shop'?'shop':'bag';
+      if(editing===null)tab=s.scene==='shop'||(s.scene==='prep'&&!s.owned[n].length)?'shop':'bag';
       editing=n;bagPage=0;clearSelection();$('#toast').classList.remove('on');break;
     case 'roster':editing=null;tab='bag';bagPage=0;clearSelection();$('#toast').classList.remove('on');break;
     case 'preview':case 'job':
@@ -525,8 +563,8 @@ case 'record':unfinished=s;s={...T.start(),...checkpoint,floor:5,scene:'finish'}
       else if(s.scene==='manage')s.scene=s.returnScene;
       else s.scene='map';
       break;
-    case 'back':s.scene='prep';break;
-    case 'route':s.route=n;T.makeMap(s);break;
+    case 'back':if(s.scene==='gate'&&s.floor===1)s.scene='prep';break;
+    case 'route':T.enterRoute(s,n);break;
     case 'go':$('#toast').classList.remove('on');T.visit(s,n,k);tab=s.scene==='shop'?'shop':'bag';clearSelection();timing=0;paused=false;break;
     case 'act':{const msg=T.incident(s,n);if(msg)toast(msg);break}
     case 'takegold':s.gold+=55;toast('금화 55 G 획득');s.scene='map';break;

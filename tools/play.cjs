@@ -24,25 +24,36 @@ async function room(type){
   assert.equal(await p.locator('.node:enabled').count(),pick.count);
   await click(pick.key);
 }
+async function enter(id){
+  await click('route:'+id);
+  for(const type of ['bless','curse']){
+    assert.equal(await val(()=>s.scene),type);
+    await p.locator('.offer').first().click();
+  }
+}
 async function run(){
   await p.addInitScript(()=>{let seed=312;Math.random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)});
   await p.goto(url);
-  await shot('01 원정대 편성');
-await click('hero:0');await shot('01 카일 개인 설정');
-  await p.locator('[data-do="select:9"]').dragTo(p.locator('[data-do="slot:0:3"]'));
-  assert.equal(await val(()=>s.slots[0][3]),9);await click('job:blade');await shot('01 카일 전직 확인');await click('confirmJob');await shot('01 카일 검성 전직');
-  await click('hero:1');await click('select:8');await shot('01 세레나 개인 설정');await click('job:element');await click('confirmJob');
-  await click('hero:0');await click('store');await shot('02 스킬 상점');
-  await click('buy:7');assert.equal(await val(()=>s.gold),50);
-  await click('bag');await click('slot:0:9');await click('select:7');
-  assert.equal(await val(()=>s.slots[0][9]),7);
+  await click('difficulty:easy');await shot('01 원정대 편성');
+  await click('hero:0');await shot('01 카일 개인 설정');
+  await click('store');await shot('02 스킬 상점');
+  await click('buy:15');await click('buy:17');await click('bag');
+  await p.locator('[data-do="select:15"]').dragTo(p.locator('[data-do="slot:0:3"]'));
+  assert.equal(await val(()=>s.slots[0][3]),15);
+  await click('slot:0:9');await click('select:17');
+  assert.equal(await val(()=>s.slots[0][9]),17);
+  await click('job:blade');await shot('01 카일 전직 확인');await click('confirmJob');await shot('01 카일 검성 전직');
+  await click('hero:1');await shot('01 세레나 개인 설정');
+  await click('hero:2');await click('store');await click('buy:29');assert.equal(await val(()=>s.gold),0);
+  await click('bag');await click('select:29');await click('job:flurry');await click('confirmJob');
   await click('roster');await click('depart');await shot('03 통로 선택');
-  await click('route:0');await shot('04 탐험 지도');
+  await enter(0);await shot('04 탐험 지도');
   await click('manage');await click('depart');
   const seen=new Set();
   for(let turn=0;turn<96;turn++){
     const {scene,floor,len,choices}=await val(()=>({scene:s.scene,floor:s.floor,len:s.path.length,choices:s.choices}));
-    if(scene==='map'){
+    if(scene==='gate')await enter(await val(()=>s.routeOptions[0]));
+    else if(scene==='map'){
       const desired=[floor===1||floor===3?['event']:['battle'],['gift','shop'],['bless'],['rest'],['event','shop'],['boss']][len];
       await room(desired);
     }else if(scene==='event'){
@@ -50,7 +61,7 @@ await click('hero:0');await shot('01 카일 개인 설정');
       if(inc==='rest'&&!seen.has('camp')){await shot('08 야영지');seen.add('camp')}
       else if(['ash','spikes'].includes(inc)&&!seen.has('trap')){await shot('05 함정 사건');seen.add('trap')}
       else if(['fairy','spring'].includes(inc)&&!seen.has('good')){await shot('05 행운 사건');seen.add('good')}
-      await click('act:'+(inc==='spikes'?1:0));
+      await click('act:'+(['spikes','ash'].includes(inc)?1:0));
     }else if(scene==='assign'){if(!seen.has('assign')){await shot('06 스킬 받을 캐릭터 선택');seen.add('assign')} await p.locator('[data-do^="assign:"]:enabled').first().click()}else if(scene==='shop')await click('depart');
     else if(scene==='gift'){
       if(!seen.has('gift')){await shot('06 스킬 획득');seen.add('gift')}
@@ -74,7 +85,7 @@ await click('hero:0');await shot('01 카일 개인 설정');
       if(!seen.has('win')){await shot('10 전투 결과');seen.add('win')}
       await click('continue');
     }else if(scene==='bless'||scene==='curse'){
-      if(floor===1)await shot(scene==='bless'?'07 축복 선택':'11 저주 선택');
+      if(floor===1&&len===3)await shot(scene==='bless'?'07 축복 선택':'11 저주 선택');
       const key=['power','echo','ward','dew','vitality','speed','debt','blood','famine','fog','rage','stone'].find(k=>choices.includes(k));
       await click('claim:'+key);
     }else if(scene==='finish'){
@@ -82,19 +93,19 @@ await click('hero:0');await shot('01 카일 개인 설정');
     }else throw Error(scene);
   }
   const end=await val(()=>[s.scene,s.floor,s.stats.rooms,s.bless.length,s.curse.length]);
-  assert.deepEqual(end,['finish',5,24,4,4]);
+  assert.deepEqual(end,['finish',5,24,12,12]);
   console.log(end,await val(()=>s.stats),seen);
-  const jobs=await val(()=>s.jobs);assert.deepEqual(jobs,['blade','element',null]);await p.reload();await click('record');assert.equal(await val(()=>s.floor),5);assert.deepEqual(await val(()=>s.jobs),jobs);
-  await click('leaveRecord');await click('depart');await click('route:1');
+  const jobs=await val(()=>s.jobs);assert.deepEqual(jobs,['blade',null,'flurry']);await p.reload();await click('record');assert.equal(await val(()=>s.floor),5);assert.deepEqual(await val(()=>s.jobs),jobs);
+  await click('leaveRecord');await click('difficulty:easy');await click('depart');await enter(1);
   await room(['battle']);await p.waitForFunction(()=>s.fight.t>=17);
   await p.screenshot({path:'기획서용 화면/09 잿불의 성채 전투.png'});
   await click('reset');await click('restart');assert.equal(await val(()=>s.floor),1);
-  await click('depart');await click('route:0');await room(['battle']);
+  await click('difficulty:easy');await click('depart');await enter(0);await room(['battle']);
   await p.waitForFunction(()=>s.fight.t>=12);
   await p.screenshot({path:'기획서용 화면/09 녹음의 회랑 전투.png'});
   await click('reset');await click('restart');
   await p.setViewportSize({width:1280,height:720});await click('help');await click('close');
-  await click('depart');await click('route:1');await room(['battle']);
+  await click('difficulty:easy');await click('depart');await enter(1);await room(['battle']);
   await click('speed');await click('speed');await click('continue');
   assert.equal(await val(()=>s.scene),'map');
   assert.deepEqual(errors,[]);

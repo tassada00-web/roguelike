@@ -31,11 +31,12 @@ try{
  await p.goto(url);
  for(let i=0;i<12;i++){
   if(i){await click('reset');await click('restart')}
-  await click('hero:0');await click('select:9');await click('job:blade');await click('confirmJob');
-  await click('hero:1');await click('select:8');await click('job:element');await click('confirmJob');
-  await click('unequip:1:3');await click('unequip:1:2');
-  await click('hero:2');await click('select:8');await click('job:flurry');await click('confirmJob');await click('unequip:2:3');
-  await click('roster');await click('depart');await click('route:1');await visit(['event']);
+  await click('difficulty:child');
+  for(const [h,id,job] of [[0,17,'blade'],[2,29,'flurry']]){
+    await click('hero:'+h);await click('store');await click('buy:'+id);
+    await click('bag');await click('select:'+id);await click('job:'+job);await click('confirmJob');
+  }
+  await click('roster');await click('depart');await click('route:1');await p.locator('.offer').first().click();await visit(['event']);
   if(await p.evaluate(()=>['spikes','ash'].includes(s.incident)))break;
  }
  await p.waitForTimeout(470);

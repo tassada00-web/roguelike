@@ -13,17 +13,20 @@ try{
     assert.equal(await box.getAttribute('data-points'),String(points));
     assert.equal(await box.locator('.tier.earned').count(),level);
   }
+  await click('difficulty:child');
+  // Exercise a full bag and two available promotions after collecting drops.
+  await p.evaluate(()=>{s.owned[0].push(17,18,19,16);s.owned[1].push(8)});
   await click('hero:0');
   const mage=await row(1),archer=await row(2);
   assert.equal(await p.locator('.slots .slot').count(),10);
   assert.equal(await p.locator('.storage>*').count(),10);
   await check('blade',11,2);
-  await button('select:9').dragTo(button('slot:0:9'));await check('blade',17,2);
+  await button('select:17').dragTo(button('slot:0:9'));await check('blade',17,2);
   await click('hero:1');await check('element',11,2);await check('frost',0,0);
   await click('hero:2');await check('flurry',11,2);
   await click('hero:0');await check('blade',17,2);
   await button('slot:0:9').dragTo(p.locator('.storage'));await check('blade',11,2);
-  await click('store');await click('buy:2');await click('buy:6');await click('bag');await click('auto');
+  await click('store');await click('buy:20');await click('buy:21');await click('buy:22');await click('bag');await click('auto');
   assert.equal(await p.locator('.slots .filled').count(),10);
   assert.equal(await row(1),mage);assert.equal(await row(2),archer);
   await p.waitForTimeout(2090);await p.screenshot({path:'기획서용 화면/01 카일 장착 슬롯 10칸.png'});
@@ -43,19 +46,20 @@ try{
   assert.equal(await p.evaluate(()=>s.team[0].role),'마검사');
   await click('unequip:0:9');await check('burst',11,2);
   await click('unequip:0:3');assert.equal(await p.evaluate(()=>s.team[0].role),'마검사');
-  await click('roster');await click('depart');await click('route:0');
+  await click('roster');await click('depart');await click('route:0');await p.locator('.offer').first().click();
   await click('traits');await check('burst',11,2);await click('inspect:1');await check('element',11,2);await click('close');
   await click('manage:1');await click('select:8');await click('job:element');await click('confirmJob');await check('repeat',17,3);
   await click('roster');await click('depart');
   await p.locator('.ready.battle').click();await click('traits');await click('inspect:1');await check('repeat',17,3);
   const tick=await p.evaluate(()=>s.fight.t);await p.waitForTimeout(300);assert.equal(await p.evaluate(()=>s.fight.t),tick);
   await click('close');await click('reset');await click('restart');
-  await click('hero:0');await click('store');await click('buy:13');await click('bag');
-  await click('select:12');await click('select:13');await click('store');
+  await click('difficulty:child');await click('hero:0');await click('store');
+  await click('buy:9');await click('bag');await click('select:9');await click('store');
   assert((await button('buy:14').textContent()).includes('50'));
-  await click('hero:1');assert((await button('buy:14').textContent()).includes('50'));
+  await click('hero:1');assert.equal(await button('buy:9').count(),0);
+  assert((await button('buy:8').textContent()).includes('65'));
   await click('help');assert(await p.locator('.dialog').evaluate(el=>el.getBoundingClientRect().top>=0));
-  await click('close');await click('roster');await click('depart');await click('route:0');
+  await click('close');await click('roster');await click('depart');await click('route:0');await p.locator('.offer').first().click();
   const first=await p.evaluate(()=>s.map[0].find(n=>n.links.includes(s.map[1].find(a=>a.type==='gift').y)));
   await click('go:0:'+first.y);
   if(first.type==='battle'){
